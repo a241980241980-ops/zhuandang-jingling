@@ -1,15 +1,17 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.24",
-  "released": "2026-12-08",
+  "version": "1.25",
+  "released": "2026-12-09",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "d4ad719c3064dda3d764ee63a45cb181d6f096da3bdf255c93764dc39ae0aa2f",
-  "size": 178332,
+  "sha256": "f1212398a0e9348bac034cfeec39cf66b6051279c23d6e74da6f234dab061b17",
+  "size": 195079,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
-  "manual_sha256": "3139281c51cb96dc2a189194760ef68701a122dbf380e2fee789671d7356e61e",
+  "manual_sha256": "3fcb04c9d21c2a87653e5d3e1a4c7873654c3c130b7dbe8bec247d4f0697e2d4",
   "notes": [
-    "改名為「轉檔小精靈」（原名：小檔資料夾），設定照樣保留",
-    "新增自動更新：打開時檢查新版，問過才更新，舊版自動備份",
-    "使用說明視窗新增「檢查更新」按鈕"
+    "只缺幾支小檔時，只補輸出缺的那幾支，好的小檔不會被覆蓋",
+    "修正：沿用佇列裡的舊工作時，後來補進的素材可能沒有輸出",
+    "重新排好工作後，會刪掉佇列裡被取代、還沒輸出的舊工作（記錄區會寫）",
+    "注意：小檔資料夾要放在大檔資料夾外面，放在裡面會被擋下，請先搬到大檔資料夾旁邊",
+    "沿用 timeline 時會檢查所有影像軌與音訊軌；其他穩定性修正"
   ]
 }
