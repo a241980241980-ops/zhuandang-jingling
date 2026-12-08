@@ -1,17 +1,17 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.25",
+  "version": "1.26",
   "released": "2026-12-09",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "f1212398a0e9348bac034cfeec39cf66b6051279c23d6e74da6f234dab061b17",
-  "size": 195079,
+  "sha256": "40786ba47c68e95daf5174f1e4f8673173515b7373b84536cbffb8594a7a04b4",
+  "size": 204762,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "3fcb04c9d21c2a87653e5d3e1a4c7873654c3c130b7dbe8bec247d4f0697e2d4",
   "notes": [
-    "只缺幾支小檔時，只補輸出缺的那幾支，好的小檔不會被覆蓋",
-    "修正：沿用佇列裡的舊工作時，後來補進的素材可能沒有輸出",
-    "重新排好工作後，會刪掉佇列裡被取代、還沒輸出的舊工作（記錄區會寫）",
-    "注意：小檔資料夾要放在大檔資料夾外面，放在裡面會被擋下，請先搬到大檔資料夾旁邊",
-    "沿用 timeline 時會檢查所有影像軌與音訊軌；其他穩定性修正"
+    "修正：小檔都齊了、佇列裡還有沒輸出的舊工作時，勾「直接輸出」會把好的小檔重新輸出覆蓋",
+    "修正：幾張卡共用一條 timeline、順序和卡號相反時，會漏輸出一整張卡",
+    "修正：改了大檔資料夾或日期沒按「分析」就執行，會用舊清單；現在會先自動重新分析",
+    "Resolve 正在輸出時按「執行」會擋下；小檔都齊時不再改專案解析度",
+    "刪除舊工作不再動手動排的整條（Single clip）工作；路徑大小寫、捷徑都對得上；其他穩定性修正"
   ]
 }

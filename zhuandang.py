@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.25"
+VERSION = "1.26"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -127,7 +127,9 @@ FAQ_HTML = _H + """
 <tr><td>輸出到一半當掉或被取消</td><td>重開專案再按「執行」，沒做完、太短的小檔會重轉</td></tr>
 <tr><td>想換規格整批重轉</td><td>進階輸出設定勾「已有小檔也重新輸出」，再按「執行」</td></tr>
 <tr><td>想改小檔資料夾的名稱或分層</td><td>用「改名／整理…」，不要自己在 Finder 搬</td></tr>
-<tr><td>專案的時間線解析度被改掉</td><td>輸出時會設成小檔尺寸；調光前改回來，或小檔用專門的專案做</td></tr>
+<tr><td>專案的時間線解析度被改掉</td><td>有排輸出時會設成小檔尺寸；調光前改回來，或小檔用專門的專案做（1.26 起小檔都齊、沒排輸出時不會改）</td></tr>
+<tr><td>按「執行」說 Resolve 正在輸出</td><td>等 Deliver 輸出完（或按停止）再按「執行」，避免改到正在輸出的工作</td></tr>
+<tr><td>改了大檔資料夾或日期，記錄區說「先重新分析」</td><td>正常：會先照新的大檔資料夾重新分析，再執行</td></tr>
 <tr><td>只有照片的資料夾（合照、photo）</td><td>不算問題，會略過</td></tr>
 <tr><td>想知道有沒有新版</td><td>開啟時會自動檢查（12 小時一次）；也可以在「使用說明」視窗按「檢查更新」</td></tr>
 <tr><td>小檔資料夾在大檔資料夾裡面，被擋下</td><td>1.25 起小檔資料夾要放在大檔資料夾外面：在 Finder 把它搬到大檔資料夾旁邊，再重新選「小檔資料夾」</td></tr>
@@ -403,8 +405,14 @@ def apply_update(info, log=print, target=None):
         return False, why
     try:
         os.makedirs(UPDATE_BACKUP_DIR, exist_ok=True)
-        bak = os.path.join(UPDATE_BACKUP_DIR, "%s_%s.py" % (APP_NAME, VERSION))
-        shutil.copyfile(target, bak)
+        # 1.26：備份檔名用「安裝位置那份」的版號（更新後沒關視窗再更新一次時，記憶體裡的 VERSION 是舊的），
+        # 已經有同名備份就不覆蓋
+        with open(target, "rb") as fh:
+            m = re.search(rb'^VERSION = "([^"]+)"', fh.read(), re.M)
+        cur_ver = m.group(1).decode("utf-8", "replace") if m else VERSION
+        bak = os.path.join(UPDATE_BACKUP_DIR, "%s_%s.py" % (APP_NAME, _safe(cur_ver) or VERSION))
+        if not os.path.exists(bak):
+            shutil.copyfile(target, bak)
         _write_atomic(target, data)
     except Exception as e:
         return False, "換檔失敗：%s（原本的版本沒有動）" % e
@@ -882,13 +890,23 @@ def timeline_groups(cards, tl_layout=None, naming=_G):
         cams_name = ["_".join(cams_r)] if (cams and L["cam"].get("merge")) else cams_r
         name_parts = (([date] if date else []) + (cams_name if unit in ("cam", "card") else [])
                       + ([apply_naming(card, "card", N)] if has_card else []))
-        name = timeline_name(c, name_parts)
+        date_r = apply_naming(date, "date", N) if date else ""
+        if N and date and date_r != date:
+            # 1.26：日期層也照改名規則（以前分類夾改了、timeline 名稱還是原本的日期）。
+            # 改完開頭還是日期數字的，照舊只用數字；改成別的名稱（例：Day1）就用改好的名稱。
+            m = DATE_RE.match(date_r)
+            name = "_".join([m.group(1) if m else date_r] + name_parts[1:])
+        else:
+            name = timeline_name(c, name_parts)
+        # 撞名時退回的完整名稱也要套改名規則（1.26）
+        named_key = (([date_r] if date else []) + (cams_r if unit in ("cam", "card") else [])
+                     + ([apply_naming(card, "card", N)] if has_card else []))
         date_bin = [apply_naming(date, "date", N)] if (date and L["date"]["on"] and unit != "date") else []
         cam_bins = list(cams_name) if (cams and L["cam"]["on"] and unit == "card") else []
         bins = (cam_bins + date_bin) if cam_first else (date_bin + cam_bins)
         k = "/".join(key)
         if k not in groups:
-            groups[k] = (name, bins, [], unit, key)
+            groups[k] = (name, bins, [], unit, named_key)
             order.append(k)
         groups[k][2].append(c)
     used = Counter(groups[k][0] for k in order)
@@ -1136,23 +1154,6 @@ def looks_like_source(path, max_dirs=2000):
         if dirpath.count(os.sep) - root_depth >= 4:
             dirnames[:] = []
     return ""
-
-
-def _source_dirs(cards, src):
-    """大檔所在的每一層資料夾（從大檔往上到大檔資料夾為止，不含大檔資料夾本身）：實際路徑鍵。"""
-    out = set()
-    if not src:
-        return out
-    src_k = _pkey(os.path.realpath(src))
-    for c in cards:
-        for p in list(c.get("clips") or []) + list(c.get("skipped") or []):
-            d = _pkey(os.path.realpath(os.path.dirname(p)))
-            while _under(d, src_k) and d != src_k:
-                if d in out:
-                    break
-                out.add(d)
-                d = os.path.dirname(d)
-    return out
 
 
 def proxy_in_source(cards, src, dst):
@@ -1726,6 +1727,21 @@ def run_pipeline(resolve, cards, opts, log):
     if not project:
         log("❌ 沒有開啟的 Resolve 專案")
         return ["沒有開啟的 Resolve 專案，沒有執行"]
+    try:
+        busy = bool(project.IsRenderingInProgress())
+    except Exception:
+        busy = False
+    if busy:   # 1.26：Resolve 正在輸出時不改專案、不動佇列（會改到正在輸出的解析度、刪到待輸出的工作）
+        log("❌ Resolve 正在輸出，沒有執行。請等輸出結束（或在 Deliver 停止輸出）再按一次「執行」")
+        return ["Resolve 正在輸出，沒有執行：請等輸出結束（或在 Deliver 停止輸出）再按一次「執行」"]
+    if opts.get("src") and (opts.get("make_dirs") or opts.get("add_jobs")):
+        dst0 = opts.get("dst") or ""
+        inside = proxy_in_source(cards, opts["src"], dst0) if dst0 else [
+            c["key"] for c in cards if c.get("proxy_dir")
+            and _under(_pkey(os.path.realpath(c["proxy_dir"])), _pkey(os.path.realpath(opts["src"])))]
+        if inside:   # 1.26：介面以外的呼叫也要擋（小檔不能放進大檔資料夾）
+            log("❌ 有 %d 張卡的小檔會被放進大檔資料夾裡面，沒有執行" % len(inside))
+            return ["有 %d 張卡的小檔會被放進大檔資料夾裡面，沒有執行" % len(inside)]
     mp = project.GetMediaPool()
     job_ids = []
     issues = []          # 需要使用者注意的事（會跳警示）
@@ -1883,28 +1899,54 @@ def run_pipeline(resolve, cards, opts, log):
                 n_vt = int(tl.GetTrackCount("video") or 1)
             except Exception:
                 n_vt = 1
-            for ti in range(2, n_vt + 1):
+
+            def _off(kind, ti=None, it=None):
+                """1.26：關掉的軌道、停用的片段不會輸出，不算。只有 API 明確回傳 False 才算關掉（讀不到就當開著）。"""
                 try:
-                    hi_items += list(tl.GetItemListInTrack("video", ti) or [])
+                    if it is not None:
+                        return it.GetClipEnabled() is False
+                    return tl.GetIsTrackEnabled(kind, ti) is False
+                except Exception:
+                    return False
+            for ti in range(2, n_vt + 1):
+                if _off("video", ti):
+                    continue
+                try:
+                    hi_items += [it for it in (tl.GetItemListInTrack("video", ti) or []) if not _off("video", it=it)]
                 except Exception:
                     pass
             # 1.25：音訊軌上不是這些卡的聲音（例如手動加的音樂）也會混進小檔的聲音。字幕軌不處理。
-            mine_paths = {_pkey(p) for c in gcards for p in c["clips"]}
+            # 1.26：同一條 timeline 有幾張卡時，只看路徑會放過「別支（別張卡）的聲音被拉到這支底下」。
+            # 聲音要落在 V1 上同一支大檔的片段範圍內才算自己的。
+            v1_span = {}
+            for it in tl_items:
+                try:
+                    fp = _pkey(it.GetMediaPoolItem().GetClipProperty("File Path"))
+                    v1_span.setdefault(fp, []).append((it.GetStart(), it.GetEnd()))
+                except Exception:
+                    pass
             try:
                 n_at = int(tl.GetTrackCount("audio") or 0)
             except Exception:
                 n_at = 0
             for ti in range(1, n_at + 1):
+                if _off("audio", ti):
+                    continue
                 try:
                     a_items = list(tl.GetItemListInTrack("audio", ti) or [])
                 except Exception:
                     a_items = []
                 for it in a_items:
+                    if _off("audio", it=it):
+                        continue
                     try:
                         fp = _pkey(it.GetMediaPoolItem().GetClipProperty("File Path"))
+                        a0, a1 = it.GetStart(), it.GetEnd()
                     except Exception:
-                        fp = None
-                    if fp not in mine_paths:
+                        fp, a0, a1 = None, None, None
+                    own = fp in owner and a0 is not None and any(
+                        v0 <= a0 and a1 <= v1 for v0, v1 in v1_span.get(fp, []))
+                    if not own:
                         hi_items.append(it)
             if hi_items:
                 log("    ⚠️ %s：V2 以上的影像軌或音訊軌有 %d 個不屬於這些卡的片段，只輸出這些卡自己的範圍，範圍內有這種片段的卡不排輸出" % (name, len(hi_items)))
@@ -1962,8 +2004,10 @@ def run_pipeline(resolve, cards, opts, log):
                 continue
             tl, items, rng, titems = timelines[c["key"]]
             last = specs[-1] if specs else None
+            # 1.26：只有緊接在上一段後面才合併。timeline 上順序和卡號相反時（後一張卡在前面）
+            # 舊寫法會把前面那段吞掉、整張卡漏輸出
             if (last and rng and last["rng"] and last["tl"].GetName() == tl.GetName()
-                    and last["dir"] == c["proxy_dir"] and rng[0] <= last["rng"][1] + 1):
+                    and last["dir"] == c["proxy_dir"] and last["rng"][0] <= rng[0] <= last["rng"][1] + 1):
                 last["rng"] = (last["rng"][0], max(last["rng"][1], rng[1]))
                 last["names"].append(c["parts"][-1] if c["parts"] else "")
                 last["cards"].append(c)
@@ -1974,7 +2018,7 @@ def run_pipeline(resolve, cards, opts, log):
         # 佇列裡已經有一模一樣的工作就不再加（避免重跑時重複）
         existing = {}
         for j in (project.GetRenderJobList() or []):
-            existing.setdefault((j.get("TimelineName"), os.path.normpath(j.get("TargetDir") or ""),
+            existing.setdefault((_tlkey(j.get("TimelineName")), _jkey(j.get("TargetDir")),
                                  j.get("MarkIn"), j.get("MarkOut"), j.get("RenderMode")), []).append(j.get("JobId"))
 
         def job_state(jid):
@@ -2023,219 +2067,253 @@ def run_pipeline(resolve, cards, opts, log):
             ext, codec = [(e, k) for (n, e, k) in FORMATS if n == fmt][0]
         # 聲音：Same as Source 只能用輸出預設帶進去；也順便把其他輸出設定歸零，避免沿用上一次的
         base_preset = None
-        if not is_preset:
-            base_preset = ensure_audio_preset(resolve, project, dict(ATRACKS).get(adv.get("atrack"), -1), log)
+        prep = {"done": False}
         acodec = dict(AUDIO_CODECS).get(adv.get("acodec"), "") or ("aac" if ext == "mp4" else "lpcm")
         if acodec == "lpcm" and ext == "mp4":
             log("⚠️ .mp4 不能放 Linear PCM，聲音改用 AAC")
             acodec = "aac"
-        # 畫面尺寸：輸出時才讀專案的時間線解析度，所以整批設成同一個
         todo = [sp for sp in specs]
-        if isinstance(res, (tuple, list)):
-            set_project_frame(project, res, fit, log)
-        elif res == -2 and todo:
-            halves = [out_size(sp["items"][0].GetClipProperty("Resolution"), -2) for sp in todo]
-            main = Counter(h for h in halves if h).most_common(1)
-            if main:
-                main = main[0][0]
-                set_project_frame(project, main, fit, log)
-                odd = sorted({sp["tl"].GetName() for sp, h in zip(todo, halves)
-                              if h and h[0] * main[1] != h[1] * main[0]})
-                if odd:
-                    log("    ⚠️ 這些 timeline 的比例和 %d×%d 不同，會照「比例不同時」放入：%s"
-                        % (main[0], main[1], "、".join(odd[:5]) + ("…" if len(odd) > 5 else "")))
-        elif fit:
-            set_project_frame(project, None, fit, log)
+
+        def prepare():
+            """1.26：真的要排（或沿用）工作時才做：建暫用聲音預設、改專案解析度。
+            小檔都齊、這次不排工作時，專案設定一律不動（使用者可能已把解析度調回 4K 準備調光）。"""
+            nonlocal base_preset
+            if prep["done"]:
+                return
+            prep["done"] = True
+            if not is_preset:
+                base_preset = ensure_audio_preset(resolve, project, dict(ATRACKS).get(adv.get("atrack"), -1), log)
+            # 畫面尺寸：輸出時才讀專案的時間線解析度，所以整批設成同一個
+            if isinstance(res, (tuple, list)):
+                set_project_frame(project, res, fit, log)
+            elif res == -2 and todo:
+                halves = [out_size(sp["items"][0].GetClipProperty("Resolution"), -2) for sp in todo]
+                main = Counter(h for h in halves if h).most_common(1)
+                if main:
+                    main = main[0][0]
+                    set_project_frame(project, main, fit, log)
+                    odd = sorted({sp["tl"].GetName() for sp, h in zip(todo, halves)
+                                  if h and h[0] * main[1] != h[1] * main[0]})
+                    if odd:
+                        log("    ⚠️ 這些 timeline 的比例和 %d×%d 不同，會照「比例不同時」放入：%s"
+                            % (main[0], main[1], "、".join(odd[:5]) + ("…" if len(odd) > 5 else "")))
+            elif fit:
+                set_project_frame(project, None, fit, log)
         kept, touched = set(), set()   # 1.25：這次沿用或新加的工作；排過工作的（timeline, 資料夾）
-        for sp in specs:
-            tl, items, rng = sp["tl"], sp["items"], sp["rng"]
-            c = {"proxy_dir": sp["dir"]}
-            key = (tl.GetName(), os.path.normpath(sp["dir"]),
-                   int(rng[0]) if rng else None, int(rng[1]) if rng else None, "Individual clips")
-            if rng:
-                same = list(existing.get(key, []))
-            else:
-                same = [jid for e, jids in existing.items() if e[0] == key[0] and e[1] == key[1] for jid in jids]
-            # 還要輸出幾支：沒有小檔的＋小檔壞掉的。Resolve 匯不進來的大檔不算（排了也輸出不出來，匯入時已經警示過）
-            n_miss = n_broken = 0
-            why_broken = []
-            need = set()   # 1.25：要輸出的大檔（缺片）
-            for cc in sp["cards"]:
-                in_pool = {}   # 這張卡在 Media Pool 裡的大檔 → 影格數
-                for it in (clip_map.get(cc["key"]) or []):
-                    try:
-                        nfr = int(float(it.GetClipProperty("Frames") or 0))
-                    except Exception:
-                        nfr = 0
-                    in_pool[_pkey(it.GetClipProperty("File Path"))] = nfr
-                # 用 Resolve 輸出預設時可能會換幀率，長度不能直接比，只看檔案結構
-                m, b = proxy_state(cc, None if is_preset else in_pool)
-                n_miss += sum(_pkey(x) in in_pool for x in m)
-                bb = [x for x in b if _pkey(x[0]) in in_pool]
-                need.update(_pkey(x) for x in m if _pkey(x) in in_pool)
-                need.update(_pkey(x[0]) for x in bb)
-                n_broken += len(bb)
-                why_broken += ["%s：%s" % (os.path.basename(x[1]), x[2]) for x in bb]
-            lacking = n_miss + n_broken
-            tis_all = sp.get("titems") or []
-            full = rng or ((min(i.GetStart() for i in tis_all), max(i.GetEnd() for i in tis_all) - 1) if tis_all else None)
-            # 1.25（MBP 實機）：只缺其中幾支時，不能沿用涵蓋整段的舊工作，否則好的小檔也會被重新輸出、覆蓋。
-            def _ip0(i):
-                try:
-                    return _pkey(i.GetMediaPoolItem().GetClipProperty("File Path"))
-                except Exception:
-                    return None
-            some_ok = bool(lacking and not adv.get("redo") and tis_all
-                           and not all(_ip0(i) in need for i in tis_all))
-            wjid = None if some_ok else waiting_cover(key[0], key[1], full)
-            if wjid:
-                # 佇列裡已有還沒輸出、而且範圍涵蓋整段的工作：沿用
-                kept.add(wjid); touched.add(key[:2])
-                n_skip += 1
-                covered.update(cc["key"] for cc in sp["cards"])
-                if opts.get("start_render"):
-                    job_ids.append(wjid)
-                continue
-            partial = [jid for jid in same if job_state(jid) not in ("Complete", "Failed", "Cancelled")]
-            # 用 Resolve 輸出預設時沒辦法比長度：佇列裡最後一次相同的工作如果失敗或被取消，就當作沒輸出完
-            unsure = bool(is_preset and same and job_state(same[-1]) in ("Failed", "Cancelled"))
-            if not lacking and not adv.get("redo") and not unsure:
-                # 小檔都齊了：不管佇列有沒有被清過、資料夾有沒有搬過，都不重複輸出
-                n_have += 1
-                covered.update(cc["key"] for cc in sp["cards"])
-                continue
-            if n_broken:
-                log("    ↻ %s：有 %d 個小檔不能用，重新輸出（%s）" % (
-                    tl.GetName(), n_broken, "；".join(why_broken[:3]) + ("…" if len(why_broken) > 3 else "")))
-            elif unsure and not lacking:
-                log("    ↻ %s：上一次的輸出工作失敗或被取消，重新加入" % tl.GetName())
-            elif not lacking:
-                n_redo += 1
-            elif partial and some_ok:
-                log("    ↻ %s：只缺 %d 支；佇列裡的舊工作會連已經好的小檔一起重新輸出，不沿用，另外加入只輸出缺片的工作" % (tl.GetName(), lacking))
-            elif partial:
-                log("    ↻ %s：佇列裡的舊工作沒有涵蓋全部要輸出的片段（少 %d 支，可能是後來補進的素材），另外加入" % (tl.GetName(), lacking))
-            elif same:
-                log("    ↻ %s：先前的輸出工作沒有完成或小檔不齊（少 %d 支），重新加入" % (tl.GetName(), lacking))
-            # 1.25（Sigma 決定）：有缺片時只輸出缺的那幾支，不覆蓋已經好的小檔。
-            # timeline 上連續的缺片合成一段，每段排一個入出點工作。全部都缺、勾了「已有小檔也重新輸出」、
-            # 或用輸出預設而上次工作失敗（分不出哪幾支）時，照舊整個範圍一個工作。
-            ranges, n_part = [rng], 0
-            if lacking and not adv.get("redo"):
-                tis = sorted(sp.get("titems") or [], key=lambda i: i.GetStart())
-                def _ip(i):
+        try:
+            for sp in specs:
+                tl, items, rng = sp["tl"], sp["items"], sp["rng"]
+                c = {"proxy_dir": sp["dir"]}
+                key = (_tlkey(tl.GetName()), _jkey(sp["dir"]),
+                       int(rng[0]) if rng else None, int(rng[1]) if rng else None, "Individual clips")
+                if rng:
+                    same = list(existing.get(key, []))
+                else:
+                    same = [jid for e, jids in existing.items() if e[0] == key[0] and e[1] == key[1] for jid in jids]
+                # 還要輸出幾支：沒有小檔的＋小檔壞掉的。Resolve 匯不進來的大檔不算（排了也輸出不出來，匯入時已經警示過）
+                n_miss = n_broken = 0
+                why_broken = []
+                need = set()   # 1.25：要輸出的大檔（缺片）
+                for cc in sp["cards"]:
+                    in_pool = {}   # 這張卡在 Media Pool 裡的大檔 → 影格數
+                    for it in (clip_map.get(cc["key"]) or []):
+                        try:
+                            nfr = int(float(it.GetClipProperty("Frames") or 0))
+                        except Exception:
+                            nfr = 0
+                        in_pool[_pkey(it.GetClipProperty("File Path"))] = nfr
+                    # 用 Resolve 輸出預設時可能會換幀率，長度不能直接比，只看檔案結構
+                    m, b = proxy_state(cc, None if is_preset else in_pool)
+                    n_miss += sum(_pkey(x) in in_pool for x in m)
+                    bb = [x for x in b if _pkey(x[0]) in in_pool]
+                    need.update(_pkey(x) for x in m if _pkey(x) in in_pool)
+                    need.update(_pkey(x[0]) for x in bb)
+                    n_broken += len(bb)
+                    why_broken += ["%s：%s" % (os.path.basename(x[1]), x[2]) for x in bb]
+                lacking = n_miss + n_broken
+                tis_all = sp.get("titems") or []
+                full = rng or ((min(i.GetStart() for i in tis_all), max(i.GetEnd() for i in tis_all) - 1) if tis_all else None)
+                # 1.25（MBP 實機）：只缺其中幾支時，不能沿用涵蓋整段的舊工作，否則好的小檔也會被重新輸出、覆蓋。
+                def _ip0(i):
                     try:
                         return _pkey(i.GetMediaPoolItem().GetClipProperty("File Path"))
                     except Exception:
                         return None
-                flags = [_ip(i) in need for i in tis]
-                if tis and not all(flags):
-                    ranges, run = [], None
-                    for i, f in zip(tis, flags):
-                        if f:
-                            run = [i.GetStart(), i.GetEnd() - 1] if run is None else [run[0], i.GetEnd() - 1]
-                            n_part += 1
-                        elif run is not None:
-                            ranges.append(tuple(run)); run = None
-                    if run is not None:
-                        ranges.append(tuple(run))
-            for job_rng in ranges:
-                if job_rng is not rng:
-                    try:
-                        tl_start = int(tl.GetStartFrame())
-                    except Exception:
-                        tl_start = int(job_rng[0])   # 讀不到起點：從這一段開頭算，等於不沿用從這裡開始的工作
-                    wait2 = waiting_cover(key[0], key[1], job_rng, exact_from=tl_start)
-                    if wait2:   # 涵蓋這一段的工作已經在佇列裡、還沒輸出：沿用
-                        kept.add(wait2); touched.add(key[:2])
-                        n_skip += 1
-                        covered.update(cc["key"] for cc in sp["cards"])
-                        if opts.get("start_render"):
-                            job_ids.append(wait2)
-                        continue
-                project.SetCurrentTimeline(tl)
-                if is_preset:
-                    if not project.LoadRenderPreset(fmt[len(PRESET_TAG):]):
-                        log("❌ 找不到輸出預設：%s" % fmt)
-                        return issues + ["找不到輸出預設：%s，沒有排輸出" % fmt]
-                elif base_preset:
-                    project.LoadRenderPreset(base_preset)
-                project.SetCurrentRenderMode(0)  # Individual clips
-                base = {"TargetDir": c["proxy_dir"], "SelectAllFrames": True, "UseUniqueFilenames": False}
-                if job_rng:  # 每台機器一條 timeline／只輸出缺片：用入出點只輸出這個範圍
-                    base.update({"SelectAllFrames": False, "MarkIn": int(job_rng[0]), "MarkOut": int(job_rng[1])})
-                settings = dict(base)
-                if not is_preset:
-                    project.SetCurrentRenderFormatAndCodec(ext, codec)
-                    settings.update({"ExportVideo": True, "ExportAudio": bool(adv["audio"]),
-                                     "DataBurnIn": BURN.get(adv["burn"], "None")})
-                    if adv["audio"]:
-                        settings["AudioCodec"] = acodec
-                        if acodec == "lpcm":
-                            settings["AudioBitDepth"] = int(adv["bits"] or 24)
-                    if codec in ("H264", "H265"):
-                        if adv["quality"] == "指定位元率" and str(adv["bitrate"]).strip().isdigit():
-                            settings["VideoQuality"] = int(adv["bitrate"])
-                        else:
-                            settings["VideoQuality"] = QUALITY.get(adv["quality"], 0)
-                    if adv["netopt"]:
-                        settings["NetworkOptimization"] = True
-                if res == -1:
-                    settings["RenderAtSourceResolution"] = True   # 原尺寸：每支照自己的解析度
-                elif not (is_preset and res == 0):
-                    size = out_size(items[0].GetClipProperty("Resolution"), res if res else RESOLUTIONS[0][1])
-                    if size:
-                        settings["FormatWidth"], settings["FormatHeight"] = size
-                os.makedirs(c["proxy_dir"], exist_ok=True)
-                if not project.SetRenderSettings(settings):
-                    extra = {k: v for k, v in settings.items() if k not in base}
-                    project.SetRenderSettings(base)
-                    bad = [k for k, v in extra.items() if not project.SetRenderSettings({k: v})]
-                    if bad:
-                        log("    ⚠️ 這些輸出設定 Resolve 不接受，已略過：%s" % "、".join(bad))
-                jid = project.AddRenderJob()
-                if jid:
-                    kept.add(jid); touched.add(key[:2])
-                    job_ids.append(jid)
+                some_ok = bool(lacking and not adv.get("redo") and tis_all
+                               and not all(_ip0(i) in need for i in tis_all))
+                partial = [jid for jid in same if job_state(jid) not in ("Complete", "Failed", "Cancelled")]
+                # 用 Resolve 輸出預設時沒辦法比長度：佇列裡最後一次相同的工作如果失敗或被取消，就當作沒輸出完
+                unsure = bool(is_preset and same and job_state(same[-1]) in ("Failed", "Cancelled"))
+                if not lacking and not adv.get("redo") and not unsure:
+                    # 小檔都齊了：不管佇列有沒有被清過、資料夾有沒有搬過，都不重複輸出。
+                    # 1.26：這個判斷要在沿用舊工作之前。以前先沿用，勾「直接輸出」時好的小檔會被重新輸出、覆蓋，
+                    # 也會把同一條 timeline 其他還沒輸出的工作當成被取代而刪掉。這裡佇列完全不動。
+                    n_have += 1
                     covered.update(cc["key"] for cc in sp["cards"])
-                    log("🚀 輸出工作：%s%s%s → %s" % (tl.GetName(), "（%s）" % "、".join(sp["names"]) if rng else "",
-                                                  "（只輸出缺的 %d 支）" % n_part if n_part else "", c["proxy_dir"]))
-                else:
-                    log("❌ %s：加入輸出工作失敗" % tl.GetName())
-                    issues.append("%s：加入輸出工作失敗" % tl.GetName())
-        # 1.25（Sigma 決定）：同一條 timeline、同一個小檔資料夾，這次已經重新排好工作的話，
-        # 佇列裡其他還沒輸出（Ready）的舊工作都已被取代：留著的話按「全部輸出」會重複輸出、覆蓋好的小檔，所以刪掉。
-        # 只刪這次有排工作的（timeline, 資料夾），別的 timeline、別的資料夾、輸出中或已完成的都不動。
-        n_del, del_names = 0, []
-        if touched:
-            for j in (project.GetRenderJobList() or []):
-                jid = j.get("JobId")
-                k2 = (j.get("TimelineName"), os.path.normpath(j.get("TargetDir") or ""))
-                if not jid or jid in kept or k2 not in touched or job_state(jid) != "Ready":
                     continue
+                # 1.26：勾「已有小檔也重新輸出」時不沿用佇列裡的舊工作（可能是換規格前排的）；
+                # 只輸出這張卡的範圍（rng）時，不沿用從 timeline 起點開始的工作（可能是整條 timeline 的工作，
+                # 輸出時會連 timeline 上別的片段一起輸出）。
+                if some_ok or adv.get("redo"):
+                    wjid = None
+                elif rng:
+                    try:
+                        tl_start0 = int(tl.GetStartFrame())
+                    except Exception:
+                        tl_start0 = int(rng[0])
+                    wjid = waiting_cover(key[0], key[1], full, exact_from=tl_start0)
+                else:
+                    wjid = waiting_cover(key[0], key[1], full)
+                if wjid:
+                    # 佇列裡已有還沒輸出、而且範圍涵蓋整段的工作：沿用
+                    prepare()
+                    kept.add(wjid); touched.add(key[:2])
+                    n_skip += 1
+                    covered.update(cc["key"] for cc in sp["cards"])
+                    if opts.get("start_render"):
+                        job_ids.append(wjid)
+                    continue
+                if n_broken:
+                    log("    ↻ %s：有 %d 個小檔不能用，重新輸出（%s）" % (
+                        tl.GetName(), n_broken, "；".join(why_broken[:3]) + ("…" if len(why_broken) > 3 else "")))
+                elif unsure and not lacking:
+                    log("    ↻ %s：上一次的輸出工作失敗或被取消，重新加入" % tl.GetName())
+                elif not lacking:
+                    n_redo += 1
+                elif partial and some_ok:
+                    log("    ↻ %s：只缺 %d 支；佇列裡的舊工作會連已經好的小檔一起重新輸出，不沿用，另外加入只輸出缺片的工作" % (tl.GetName(), lacking))
+                elif partial:
+                    log("    ↻ %s：佇列裡的舊工作沒有涵蓋全部要輸出的片段（少 %d 支，可能是後來補進的素材），另外加入" % (tl.GetName(), lacking))
+                elif same:
+                    log("    ↻ %s：先前的輸出工作沒有完成或小檔不齊（少 %d 支），重新加入" % (tl.GetName(), lacking))
+                # 1.25（Sigma 決定）：有缺片時只輸出缺的那幾支，不覆蓋已經好的小檔。
+                # timeline 上連續的缺片合成一段，每段排一個入出點工作。全部都缺、勾了「已有小檔也重新輸出」、
+                # 或用輸出預設而上次工作失敗（分不出哪幾支）時，照舊整個範圍一個工作。
+                ranges, n_part, counts = [rng], 0, {}
+                if lacking and not adv.get("redo"):
+                    tis = sorted(sp.get("titems") or [], key=lambda i: i.GetStart())
+                    def _ip(i):
+                        try:
+                            return _pkey(i.GetMediaPoolItem().GetClipProperty("File Path"))
+                        except Exception:
+                            return None
+                    flags = [_ip(i) in need for i in tis]
+                    if tis and not all(flags):
+                        ranges, run, k = [], None, 0
+                        for i, f in zip(tis, flags):
+                            if f:
+                                run = [i.GetStart(), i.GetEnd() - 1] if run is None else [run[0], i.GetEnd() - 1]
+                                n_part += 1
+                                k += 1
+                            elif run is not None:
+                                ranges.append(tuple(run)); counts[tuple(run)] = k; run, k = None, 0
+                        if run is not None:
+                            ranges.append(tuple(run)); counts[tuple(run)] = k
+                for job_rng in ranges:
+                    if job_rng is not rng:
+                        try:
+                            tl_start = int(tl.GetStartFrame())
+                        except Exception:
+                            tl_start = int(job_rng[0])   # 讀不到起點：從這一段開頭算，等於不沿用從這裡開始的工作
+                        wait2 = waiting_cover(key[0], key[1], job_rng, exact_from=tl_start)
+                        if wait2:   # 涵蓋這一段的工作已經在佇列裡、還沒輸出：沿用
+                            prepare()
+                            kept.add(wait2); touched.add(key[:2])
+                            n_skip += 1
+                            covered.update(cc["key"] for cc in sp["cards"])
+                            if opts.get("start_render"):
+                                job_ids.append(wait2)
+                            continue
+                    prepare()
+                    project.SetCurrentTimeline(tl)
+                    if is_preset:
+                        if not project.LoadRenderPreset(fmt[len(PRESET_TAG):]):
+                            log("❌ 找不到輸出預設：%s" % fmt)
+                            return issues + ["找不到輸出預設：%s，沒有排輸出" % fmt]
+                    elif base_preset:
+                        project.LoadRenderPreset(base_preset)
+                    project.SetCurrentRenderMode(0)  # Individual clips
+                    base = {"TargetDir": c["proxy_dir"], "SelectAllFrames": True, "UseUniqueFilenames": False}
+                    if job_rng:  # 每台機器一條 timeline／只輸出缺片：用入出點只輸出這個範圍
+                        base.update({"SelectAllFrames": False, "MarkIn": int(job_rng[0]), "MarkOut": int(job_rng[1])})
+                    settings = dict(base)
+                    if not is_preset:
+                        project.SetCurrentRenderFormatAndCodec(ext, codec)
+                        settings.update({"ExportVideo": True, "ExportAudio": bool(adv["audio"]),
+                                         "DataBurnIn": BURN.get(adv["burn"], "None")})
+                        if adv["audio"]:
+                            settings["AudioCodec"] = acodec
+                            if acodec == "lpcm":
+                                settings["AudioBitDepth"] = int(adv["bits"] or 24)
+                        if codec in ("H264", "H265"):
+                            if adv["quality"] == "指定位元率" and str(adv["bitrate"]).strip().isdigit():
+                                settings["VideoQuality"] = int(adv["bitrate"])
+                            else:
+                                settings["VideoQuality"] = QUALITY.get(adv["quality"], 0)
+                        if adv["netopt"]:
+                            settings["NetworkOptimization"] = True
+                    if res == -1:
+                        settings["RenderAtSourceResolution"] = True   # 原尺寸：每支照自己的解析度
+                    elif not (is_preset and res == 0):
+                        size = out_size(items[0].GetClipProperty("Resolution"), res if res else RESOLUTIONS[0][1])
+                        if size:
+                            settings["FormatWidth"], settings["FormatHeight"] = size
+                    os.makedirs(c["proxy_dir"], exist_ok=True)
+                    if not project.SetRenderSettings(settings):
+                        extra = {k: v for k, v in settings.items() if k not in base}
+                        project.SetRenderSettings(base)
+                        bad = [k for k, v in extra.items() if not project.SetRenderSettings({k: v})]
+                        if bad:
+                            log("    ⚠️ 這些輸出設定 Resolve 不接受，已略過：%s" % "、".join(bad))
+                    jid = project.AddRenderJob()
+                    if jid:
+                        kept.add(jid); touched.add(key[:2])
+                        job_ids.append(jid)
+                        covered.update(cc["key"] for cc in sp["cards"])
+                        log("🚀 輸出工作：%s%s%s → %s" % (tl.GetName(), "（%s）" % "、".join(sp["names"]) if rng else "",
+                                                      "（只輸出缺的 %d 支）" % counts.get(job_rng, n_part) if n_part else "", c["proxy_dir"]))
+                    else:
+                        log("❌ %s：加入輸出工作失敗" % tl.GetName())
+                        issues.append("%s：加入輸出工作失敗" % tl.GetName())
+            # 1.25（Sigma 決定）：同一條 timeline、同一個小檔資料夾，這次已經重新排好工作的話，
+            # 佇列裡其他還沒輸出（Ready）的舊工作都已被取代：留著的話按「全部輸出」會重複輸出、覆蓋好的小檔，所以刪掉。
+            # 只刪這次有排工作的（timeline, 資料夾），別的 timeline、別的資料夾、輸出中或已完成的都不動。
+            n_del, del_names = 0, []
+            if touched:
+                for j in (project.GetRenderJobList() or []):
+                    jid = j.get("JobId")
+                    k2 = (_tlkey(j.get("TimelineName")), _jkey(j.get("TargetDir")))
+                    if not jid or jid in kept or k2 not in touched or job_state(jid) != "Ready":
+                        continue
+                    if (j.get("RenderMode") or "Individual clips") != "Individual clips":
+                        continue   # 1.26：整條串成一個檔（Single clip）的工作不是轉檔小精靈排的，不動
+                    try:
+                        ok = project.DeleteRenderJob(jid)
+                    except Exception:
+                        ok = False
+                    if ok:
+                        n_del += 1
+                        del_names.append("%s（%s～%s）" % (k2[0], j.get("MarkIn"), j.get("MarkOut")))
+            if n_del:
+                log("🗑 佇列裡被取代、還沒輸出的舊工作已刪除 %d 個：%s" % (
+                    n_del, "、".join(del_names[:5]) + ("…" if len(del_names) > 5 else "")))
+            if n_skip:
+                log("⏭ 佇列裡已有相同的工作（還沒輸出），沿用 %d 個" % n_skip)
+            if n_have:
+                log("⏭ 小檔都已經存在，不重複輸出 %d 個（要換規格重轉：進階輸出設定勾「已有小檔也重新輸出」）" % n_have)
+            if n_redo:
+                log("🔁 已有小檔也重新輸出：%d 個工作（會覆蓋原本的小檔）" % n_redo)
+            nojob = [c["key"] for c in cards if c["key"] not in covered]
+            if nojob:
+                msg = "有 %d 張卡沒有排到輸出工作：%s" % (len(nojob), "、".join(nojob[:10]) + ("…" if len(nojob) > 10 else ""))
+                log("⚠️ " + msg)
+                issues.append(msg)
+        finally:
+            if base_preset:
                 try:
-                    ok = project.DeleteRenderJob(jid)
+                    project.DeleteRenderPreset(base_preset)   # 只是暫用，不留在使用者的預設清單（1.26：出錯也清）
                 except Exception:
-                    ok = False
-                if ok:
-                    n_del += 1
-                    del_names.append("%s（%s～%s）" % (k2[0], j.get("MarkIn"), j.get("MarkOut")))
-        if n_del:
-            log("🗑 佇列裡被取代、還沒輸出的舊工作已刪除 %d 個：%s" % (
-                n_del, "、".join(del_names[:5]) + ("…" if len(del_names) > 5 else "")))
-        if n_skip:
-            log("⏭ 佇列裡已有相同的工作（還沒輸出），沿用 %d 個" % n_skip)
-        if n_have:
-            log("⏭ 小檔都已經存在，不重複輸出 %d 個（要換規格重轉：進階輸出設定勾「已有小檔也重新輸出」）" % n_have)
-        if n_redo:
-            log("🔁 已有小檔也重新輸出：%d 個工作（會覆蓋原本的小檔）" % n_redo)
-        nojob = [c["key"] for c in cards if c["key"] not in covered]
-        if nojob:
-            msg = "有 %d 張卡沒有排到輸出工作：%s" % (len(nojob), "、".join(nojob[:10]) + ("…" if len(nojob) > 10 else ""))
-            log("⚠️ " + msg)
-            issues.append(msg)
-        if base_preset:
-            project.DeleteRenderPreset(base_preset)   # 只是暫用，不留在使用者的預設清單
+                    pass
         pm.SaveProject()
         log("💾 已存檔（新增輸出工作 %d 個）" % len(job_ids))
 
@@ -2285,6 +2363,21 @@ def run_pipeline(resolve, cards, opts, log):
 def _pkey(p):
     # macOS 磁碟不分大小寫；檔名的 Unicode 組合形式（NFC／NFD）也可能和 Resolve 回傳的不同
     return unicodedata.normalize("NFC", os.path.normcase(os.path.normpath(p or ""))).lower()
+
+
+def _jkey(p):
+    """1.26：輸出工作的資料夾比對用。和 _pkey 一樣不分大小寫、NFC／NFD，另外解開捷徑（/tmp ↔ /private/tmp）。"""
+    if not p:
+        return ""
+    try:
+        p = os.path.realpath(p)
+    except Exception:
+        pass
+    return _pkey(p)
+
+
+def _tlkey(n):
+    return unicodedata.normalize("NFC", n or "")
 
 
 def project_media_paths(resolve):
@@ -2485,7 +2578,7 @@ def _stem_key(name):
 
 def proxy_index(d):
     """小檔資料夾裡的影片檔：{比對用檔名: 完整路徑}。只算一般檔案（名稱像影片的資料夾不算）；
-    同名不同副檔名時取排序第一個。"""
+    同名不同副檔名時取排序第一個；1.26：其中有壞檔（空檔、不完整）時，優先取能用的那個。"""
     files = {}
     if d and os.path.isdir(d):
         try:
@@ -2497,7 +2590,13 @@ def proxy_index(d):
                 continue
             fp = os.path.join(d, f)
             if os.path.isfile(fp):
-                files.setdefault(_stem_key(f), fp)
+                k = _stem_key(f)
+                if k in files:
+
+                    if proxy_problem(files[k]) and not proxy_problem(fp):
+                        files[k] = fp
+                else:
+                    files[k] = fp
     return files
 
 
@@ -2818,6 +2917,19 @@ def fix_names(cards, log, resolve=None):
                 unmatched.append(f)
                 continue
             new = os.path.join(d, stems[hit] + ext)
+            if (os.path.lexists(new) and os.path.isfile(new) and not os.path.islink(new)
+                    and _pkey(new) not in src_files and _pkey(os.path.realpath(new)) not in src_files
+                    and proxy_problem(new) and not proxy_problem(fp)):
+                # 1.26：原名的檔是壞的（空檔、輸出中斷的半成品），新輸出的是好的：壞檔改成隱藏備份名，再換上好的。
+                # 不這樣做的話壞檔一直佔著原名，每次執行都會重轉。
+                bad = os.path.join(d, ".壞檔_%s_%s%s" % (stems[hit], time.strftime("%y%m%d%H%M%S"), ext))
+                try:
+                    _rename_excl(new, bad)
+                    log("♻️ %s 是壞檔（%s），已改名成 %s，換上新輸出的小檔" % (
+                        os.path.basename(new), proxy_problem(bad) or "不能用", os.path.basename(bad)))
+                except OSError as e:
+                    log("⚠️ %s 是壞檔，但改不了名（%s），新小檔沒有換上" % (os.path.basename(new), e))
+                    continue
             if os.path.lexists(new):
                 log("⚠️ 已有 %s，未改名" % os.path.basename(new))
                 continue
@@ -3399,6 +3511,7 @@ def main_ui():
 
     def on_nm_clear(ev):
         nitm["NmRules"].PlainText = ""
+        nitm["NmTl"].Checked = bool(DEFAULT_NAMING.get("tl", True))   # 1.26：timeline 也一起改回原名
         nitm["NmDate"].Checked = False
         nitm["NmSpace"].CurrentText = SPACES[0][0]
         nitm["NmOrder"].CurrentText = ORDERS[0][0]
@@ -3409,6 +3522,9 @@ def main_ui():
         on_naming_apply(None)
         if not state["cards"]:
             nitm["NmPlan"].PlainText = "先在主視窗選好大檔資料夾和小檔資料夾，按「分析」。"
+            return None
+        if state.get("scan_sig") != scan_sig():   # 1.26：分析之後改過大檔資料夾或日期範圍
+            nitm["NmPlan"].PlainText = "主視窗的大檔資料夾或日期範圍改過了，請先在主視窗按「分析」，再回來整理。"
             return None
         dst = norm_path(itm["Dst"].Text)
         if not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
@@ -3498,14 +3614,18 @@ def main_ui():
             log("❌ 整理到一半出錯：%s\n%s" % (e, traceback.format_exc()))
             n_moved, issues, failed = 0, ["整理到一半出錯，後面的沒有搬：%s" % e], {m["card"]["key"] for m in moves}
         issues = list(issues) + list(notes)
-        old_dirs = {_pkey(d) for m in moves for d in m["from"]}
+        # 1.26：小檔資料夾經過捷徑時，Resolve 記的可能是實際路徑：兩種都比
+        old_dirs = {k for m in moves for d in m["from"] for k in (_pkey(d), _jkey(d))}
+
+        def _in_old(p):
+            return bool(p) and (_pkey(p) in old_dirs or _jkey(p) in old_dirs)
         set_proxy_root(state["cards"], dst)
         remember_places(S, state.get("src", ""), dst, state["cards"], skip=set(failed) | set(unsettled))
         proj = cur_project()
         if proj:
             try:   # 佇列裡還沒輸出的工作如果指向舊資料夾，輸出時會把舊資料夾又建回來
                 pend = [j for j in (proj.GetRenderJobList() or [])
-                        if _pkey(j.get("TargetDir") or "") in old_dirs
+                        if _in_old(j.get("TargetDir") or "")
                         and (proj.GetRenderJobStatus(j.get("JobId")) or {}).get("JobStatus") not in ("Complete", "Failed", "Cancelled")]
                 if pend:
                     issues.append("輸出佇列裡有 %d 個還沒輸出的工作指向舊資料夾：請到 Deliver 頁刪掉它們，再按「執行」重新排" % len(pend))
@@ -3519,7 +3639,7 @@ def main_ui():
                         cur = stack.pop()
                         stack.extend(cur.GetSubFolderList() or [])
                         off += sum(1 for it in (cur.GetClipList() or [])
-                                   if _pkey(os.path.dirname(it.GetClipProperty("File Path") or "")) in old_dirs)
+                                   if _in_old(os.path.dirname(it.GetClipProperty("File Path") or "")))
                 if off:
                     issues.append("專案裡 %s 有 %d 支之前檢查時匯入的小檔會顯示離線：把它們刪掉，再按一次「檢查小檔」即可" % (CHECK_BIN, off))
             except Exception:
@@ -3667,7 +3787,24 @@ def main_ui():
         d = top_dates(src)
         return d[-1:] if d else []
 
+    def scan_sig():
+        """1.26：分析時的大檔資料夾和日期範圍。之後介面上改了，就要重新分析才能執行。"""
+        src = norm_path(itm["Src"].Text)
+        mode = itm["DateMode"].CurrentText
+        return (_pkey(src), mode, itm["Dates"].Text.split() if mode == "指定日期" else None)
+
+    def ensure_scanned(ev):
+        """還沒分析過，或分析之後改過大檔資料夾／日期範圍：先重新分析。分析不成功回傳 False。"""
+        if state["cards"] and state.get("scan_sig") == scan_sig():
+            return True
+        if state["cards"]:
+            log("↻ 大檔資料夾或日期範圍改過，先重新分析")
+        state["cards"], state["scan_sig"] = [], None   # 舊清單不能再用
+        on_scan(ev)
+        return bool(state["cards"]) and state.get("scan_sig") == scan_sig()
+
     def on_scan(ev):
+        state["scan_sig"] = None
         src = norm_path(itm["Src"].Text)
         real = resolve_source(src)
         if real != src:
@@ -3682,6 +3819,7 @@ def main_ui():
         log("🔍 分析中：%s %s" % (src, "（%s）" % " ".join(dates) if dates else "（全部）"))
         state["cards"] = scan(src, itm["Dst"].Text, dates)
         state["src"], state["plan_sig"] = src, None
+        state["scan_sig"] = scan_sig()
         for c in state["cards"]:
             if c["key"] not in state["luts"]:
                 state["luts"][c["key"]] = S["cam_lut"].get(camera_key(c), "")
@@ -3752,9 +3890,7 @@ def main_ui():
         fill_lut_combo(itm["LutSearch"].Text)
 
     def on_run(ev):
-        if not state["cards"]:
-            on_scan(ev)
-        if not state["cards"]:
+        if not ensure_scanned(ev):
             return
         dst = norm_path(itm["Dst"].Text)
         itm["Dst"].Text = dst
@@ -3796,7 +3932,8 @@ def main_ui():
                 "fmt": itm["Fmt"].CurrentText, "res": res, "luts": dict(state["luts"]),
                 "fit": dict(FITS).get(itm["Fit"].CurrentText, FITS[0][1]),
                 "check_files_only": bool(itm["CkFileOnly"].Checked),
-                "adv": read_adv(), "tl_layout": json.loads(json.dumps(TL_LAYOUT))}
+                "adv": read_adv(), "tl_layout": json.loads(json.dumps(TL_LAYOUT)),
+                "src": state.get("src", ""), "dst": dst}
         read_layout_ui()
         opts["tl_layout"] = json.loads(json.dumps(TL_LAYOUT))
         proj = cur_project()
@@ -3837,9 +3974,7 @@ def main_ui():
         return True
 
     def on_fix(ev):
-        if not state["cards"]:
-            on_scan(ev)
-        if not state["cards"]:
+        if not ensure_scanned(ev):
             return
         dst = norm_path(itm["Dst"].Text)
         if not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
@@ -3856,9 +3991,7 @@ def main_ui():
         refresh_tree()
 
     def on_check(ev):
-        if not state["cards"]:
-            on_scan(ev)
-        if not state["cards"]:
+        if not ensure_scanned(ev):
             return
         dst = norm_path(itm["Dst"].Text)
         if not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
