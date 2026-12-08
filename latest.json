@@ -1,0 +1,15 @@
+{
+  "name": "轉檔小精靈",
+  "version": "1.24",
+  "released": "2026-12-08",
+  "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
+  "sha256": "d4ad719c3064dda3d764ee63a45cb181d6f096da3bdf255c93764dc39ae0aa2f",
+  "size": 178332,
+  "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
+  "manual_sha256": "3139281c51cb96dc2a189194760ef68701a122dbf380e2fee789671d7356e61e",
+  "notes": [
+    "改名為「轉檔小精靈」（原名：小檔資料夾），設定照樣保留",
+    "新增自動更新：打開時檢查新版，問過才更新，舊版自動備份",
+    "使用說明視窗新增「檢查更新」按鈕"
+  ]
+}
