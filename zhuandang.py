@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.26"
+VERSION = "1.27"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -90,16 +90,14 @@ UPDATE_BACKUP_DIR = os.path.expanduser("~/Library/Application Support/SigmaProxy
 # 「使用說明」「常見問題」視窗的內容（說明書沒裝到時也看得到）
 _H = "<style>body{font-size:14px;line-height:150%} h2{font-size:17px;margin:14px 0 6px} td,th{padding:4px 8px;vertical-align:top} th{background:#3a3a3a;color:#fff;text-align:left} .n{color:#e8833a;font-weight:bold}</style>"
 GUIDE_HTML = _H + """
-<h2>六步做完小檔</h2>
-<p><span class="n">①</span> 大檔資料夾：按「選擇…」選攝影機原檔的資料夾（選專案資料夾也可以，會自動找 01_Source_Video）。</p>
-<p><span class="n">②</span> 小檔資料夾：按「選擇…」選小檔要放的位置，不能和大檔同一個。</p>
-<p><span class="n">③</span> 按「分析」：列出每張卡和影片支數，有問題會跳出「請注意」視窗。</p>
-<p><span class="n">④</span> 看預覽：左邊是 timeline 會怎麼分，右邊是小檔資料夾會長怎樣。最深的勾選層＝一條 timeline。</p>
-<p><span class="n">⑤</span> 設規格：小檔規格（平常用 ProRes 422 Proxy）、解析度（平常 1920×1080）、要不要加 LUT。</p>
-<p><span class="n">⑥</span> 按「執行」：建資料夾、匯入、建 timeline、排輸出。勾「直接開始輸出」就一次做完。</p>
+<h2>四步做完小檔</h2>
+<p><span class="n">①</span> 選資料夾：「原始素材（大檔）」選攝影機原檔的資料夾（選專案資料夾也可以，會自動找 01_Source_Video）；「小檔要放哪裡」選小檔的位置，要在大檔資料夾外面。</p>
+<p><span class="n">②</span> 按「分析素材」：列出每張卡和影片支數，有問題會跳出「請注意」視窗。</p>
+<p><span class="n">③</span> 確認：清單的「小檔進度」看哪些卡做過了；要加 LUT 就點選卡再套用。格式平常用 ProRes 422 Proxy、畫面大小 1920×1080。分層一般不用改，想看會怎麼分就按「看預覽／變更分層…」。</p>
+<p><span class="n">④</span> 按「開始做小檔」：建資料夾、匯入、建 timeline、排進 Deliver 輸出佇列，再由你到 Deliver 按輸出。勾「排好後直接開始輸出」就一次做完。</p>
 <h2>做完之後</h2>
 <p>紀錄區最後一行會核對支數，例：「大檔 20 支｜Media Pool 裡 20 支｜timeline 上 20 支」，數字對得上就是沒漏。</p>
-<p>同一批素材再按一次「執行」不會重複輸出，只做新的卡和有問題的卡。</p>
+<p>同一批素材再按一次「開始做小檔」不會重複輸出，只做新的卡和有問題的卡。</p>
 <p>大檔一律不會被搬動、改名或刪除。</p>
 """
 FAQ_HTML = _H + """
@@ -109,31 +107,31 @@ FAQ_HTML = _H + """
 <tr><td>錄影中斷留下的暫存檔（.RSV）</td><td>用 Sony Catalyst Browse 修復後再分析</td></tr>
 <tr><td>空檔／小於 1MB 的壞檔</td><td>去記憶卡確認，需要就重拷</td></tr>
 <tr><td>大檔可能不完整</td><td>重新拷貝這支</td></tr>
-<tr><td>剛剛才寫入，可能還在拷貝中</td><td>等拷完再按「分析」</td></tr>
+<tr><td>剛剛才寫入，可能還在拷貝中</td><td>等拷完再按「分析素材」</td></tr>
 <tr><td>卡片資料夾裡沒有任何影片</td><td>確認這張卡拷完了沒</td></tr>
 <tr><td>資料夾讀不到</td><td>確認硬碟還掛著、有讀取權限</td></tr>
 <tr><td>資料夾名稱看起來不是大檔</td><td>名稱有 sound、audio、proxy 的資料夾會略過；是大檔就改名稱，或直接選它</td></tr>
 <tr><td>同一個資料夾有同名的影片</td><td>把其中一支移到別的資料夾</td></tr>
-<tr><td>檔案同名會互相覆蓋</td><td>打開「卡號層」或調整改名規則</td></tr>
+<tr><td>檔案同名會互相覆蓋</td><td>在「看預覽／變更分層…」打開「卡號層」，或調整改名規則</td></tr>
 <tr><td>改名規則會讓資料夾混進不同卡的小檔</td><td>加一條規則，把其中一個改成別的名稱</td></tr>
 <tr><td>LUT 只套上 x／y 支</td><td>確認 LUT 檔還在 Resolve 的 LUT 資料夾</td></tr>
-<tr><td>有輸出工作沒有完成</td><td>再按一次「執行」，會重新排</td></tr>
+<tr><td>有輸出工作沒有完成</td><td>再按一次「開始做小檔」，會重新排</td></tr>
 </table>
 <h2>常見狀況</h2>
 <table border="1" cellspacing="0">
 <tr><th>狀況</th><th>怎麼做</th></tr>
 <tr><td>Scripts 選單裡看不到轉檔小精靈</td><td>要用 Resolve Studio；關掉 Resolve 再開。還是沒有就用安裝程式的「檢查環境」，或移除後重裝</td></tr>
-<tr><td>又拷了新的卡</td><td>再按「分析」「執行」，只做新的卡</td></tr>
-<tr><td>輸出到一半當掉或被取消</td><td>重開專案再按「執行」，沒做完、太短的小檔會重轉</td></tr>
-<tr><td>想換規格整批重轉</td><td>進階輸出設定勾「已有小檔也重新輸出」，再按「執行」</td></tr>
+<tr><td>又拷了新的卡</td><td>再按「分析素材」「開始做小檔」，只做新的卡</td></tr>
+<tr><td>輸出到一半當掉或被取消</td><td>重開專案再按「開始做小檔」，沒做完、太短的小檔會重轉</td></tr>
+<tr><td>想換規格整批重轉</td><td>進階設定勾「已有小檔也重新輸出」，再按「開始做小檔」</td></tr>
 <tr><td>想改小檔資料夾的名稱或分層</td><td>用「改名／整理…」，不要自己在 Finder 搬</td></tr>
 <tr><td>專案的時間線解析度被改掉</td><td>有排輸出時會設成小檔尺寸；調光前改回來，或小檔用專門的專案做（1.26 起小檔都齊、沒排輸出時不會改）</td></tr>
-<tr><td>按「執行」說 Resolve 正在輸出</td><td>等 Deliver 輸出完（或按停止）再按「執行」，避免改到正在輸出的工作</td></tr>
+<tr><td>按「開始做小檔」說 Resolve 正在輸出</td><td>等 Deliver 輸出完（或按停止）再按「開始做小檔」，避免改到正在輸出的工作</td></tr>
 <tr><td>改了大檔資料夾或日期，記錄區說「先重新分析」</td><td>正常：會先照新的大檔資料夾重新分析，再執行</td></tr>
 <tr><td>只有照片的資料夾（合照、photo）</td><td>不算問題，會略過</td></tr>
 <tr><td>想知道有沒有新版</td><td>開啟時會自動檢查（12 小時一次）；也可以在「使用說明」視窗按「檢查更新」</td></tr>
-<tr><td>小檔資料夾在大檔資料夾裡面，被擋下</td><td>1.25 起小檔資料夾要放在大檔資料夾外面：在 Finder 把它搬到大檔資料夾旁邊，再重新選「小檔資料夾」</td></tr>
-<tr><td>只有幾支小檔不見或壞掉</td><td>再按「執行」，只補缺的那幾支，好的小檔不會被覆蓋</td></tr>
+<tr><td>小檔資料夾在大檔資料夾裡面，被擋下</td><td>1.25 起小檔資料夾要放在大檔資料夾外面：在 Finder 把它搬到大檔資料夾旁邊，再重新選「小檔要放哪裡」</td></tr>
+<tr><td>只有幾支小檔不見或壞掉</td><td>再按「開始做小檔」，只補缺的那幾支，好的小檔不會被覆蓋</td></tr>
 <tr><td>輸出佇列裡的舊工作不見了</td><td>重新排好工作後，同一條 timeline、同一個資料夾裡被取代、還沒輸出的舊工作會刪掉，記錄區有寫</td></tr>
 <tr><td>更新後想退回舊版</td><td>舊版留在「應用程式支援／SigmaProxyFolders／舊版備份」，或用舊的 DMG 重新安裝</td></tr>
 </table>
@@ -1732,8 +1730,8 @@ def run_pipeline(resolve, cards, opts, log):
     except Exception:
         busy = False
     if busy:   # 1.26：Resolve 正在輸出時不改專案、不動佇列（會改到正在輸出的解析度、刪到待輸出的工作）
-        log("❌ Resolve 正在輸出，沒有執行。請等輸出結束（或在 Deliver 停止輸出）再按一次「執行」")
-        return ["Resolve 正在輸出，沒有執行：請等輸出結束（或在 Deliver 停止輸出）再按一次「執行」"]
+        log("❌ Resolve 正在輸出，沒有執行。請等輸出結束（或在 Deliver 停止輸出）再按一次「開始做小檔」")
+        return ["Resolve 正在輸出，沒有執行：請等輸出結束（或在 Deliver 停止輸出）再按一次「開始做小檔」"]
     if opts.get("src") and (opts.get("make_dirs") or opts.get("add_jobs")):
         dst0 = opts.get("dst") or ""
         inside = proxy_in_source(cards, opts["src"], dst0) if dst0 else [
@@ -2181,7 +2179,19 @@ def run_pipeline(resolve, cards, opts, log):
                 elif not lacking:
                     n_redo += 1
                 elif partial and some_ok:
-                    log("    ↻ %s：只缺 %d 支；佇列裡的舊工作會連已經好的小檔一起重新輸出，不沿用，另外加入只輸出缺片的工作" % (tl.GetName(), lacking))
+                    # 1.26（Mac Studio 實機）：舊工作沒有涵蓋任何好的小檔時（只是範圍不夠），不能說「會連好的小檔一起重新輸出」
+                    ok_spans = [(i.GetStart(), i.GetEnd() - 1) for i in tis_all if _ip0(i) not in need]
+                    jspan = {jid: (e[2], e[3]) for e, jids in existing.items() for jid in jids}
+                    def _hits_ok(jid):
+                        try:
+                            a, b = int(jspan[jid][0]), int(jspan[jid][1])
+                        except Exception:
+                            return True
+                        return any(a <= y and x <= b for x, y in ok_spans)
+                    if any(_hits_ok(j) for j in partial):
+                        log("    ↻ %s：只缺 %d 支；佇列裡的舊工作會連已經好的小檔一起重新輸出，不沿用，另外加入只輸出缺片的工作" % (tl.GetName(), lacking))
+                    else:
+                        log("    ↻ %s：佇列裡的舊工作沒有涵蓋全部要輸出的片段（少 %d 支），不沿用，另外加入只輸出缺片的工作" % (tl.GetName(), lacking))
                 elif partial:
                     log("    ↻ %s：佇列裡的舊工作沒有涵蓋全部要輸出的片段（少 %d 支，可能是後來補進的素材），另外加入" % (tl.GetName(), lacking))
                 elif same:
@@ -3058,26 +3068,92 @@ def main_ui():
 
     win = disp.AddWindow(
         {"ID": "PFWin", "WindowTitle": "轉檔小精靈 %s — Sigma Color Grading" % VERSION,
-         "Geometry": [60, 40, 1100, 900]},
+         "Geometry": [60, 40, 1100, 940]},
         ui.VGroup({"Spacing": 6}, [
-            row(lbl("大檔資料夾"), ui.LineEdit({"ID": "Src", "Text": S.get("src", "")}),
-                ui.Button({"ID": "BtnSrc", "Text": "選擇…", "Weight": 0})),
-            row(lbl("小檔資料夾"), ui.LineEdit({"ID": "Dst", "Text": "",
-                                                "PlaceholderText": "請選擇小檔要放的位置（每次自己決定）"}),
-                ui.Button({"ID": "BtnDst", "Text": "選擇…", "Weight": 0})),
-            row(lbl("日期範圍"), ui.ComboBox({"ID": "DateMode", "Weight": 0, "MinimumSize": [110, 0]}),
-                ui.LineEdit({"ID": "Dates", "PlaceholderText": "指定日期資料夾，多個用空格分開"}),
-                ui.Button({"ID": "BtnScan", "Text": "分析", "Weight": 0})),
+            ui.Label({"ID": "NextHint", "Text": "", "Weight": 0, "WordWrap": True, "StyleSheet": "font-size: 14px; color: #f0c674; padding: 4px 0;"}),
+            ui.Label({"ID": "Steps", "Text": "", "Weight": 0}),
+            ui.Label({"Text": "① 選資料夾", "Weight": 0, "StyleSheet": "font-weight: bold; font-size: 14px; color: #e8a33d; padding-top: 6px;"}),
+            row(lbl("原始素材（大檔）"), ui.LineEdit({"ID": "Src", "Text": S.get("src", ""),
+                                                     "ToolTip": "攝影機原檔所在的資料夾；選專案資料夾也可以，會自動找 01_Source_Video"}),
+                ui.Button({"ID": "BtnSrc", "Text": "選擇…", "Weight": 0,
+                           "ToolTip": "用 Finder 選資料夾"})),
+            ui.Label({"Text": "　攝影機拷出來的原檔。工具只會讀，不會搬動、改名或刪除。", "Weight": 0}),
+            row(lbl("小檔要放哪裡"), ui.LineEdit({"ID": "Dst", "Text": "",
+                                                "PlaceholderText": "按右邊「選擇…」；要放在大檔資料夾外面",
+                                                "ToolTip": "小檔輸出的位置，不能和大檔資料夾重疊"}),
+                ui.Button({"ID": "BtnDst", "Text": "選擇…", "Weight": 0,
+                           "ToolTip": "用 Finder 選資料夾"})),
+            ui.Label({"Text": "　要放在大檔資料夾外面。每次開啟都要重選，避免放錯專案。", "Weight": 0}),
+            row(lbl("要做哪幾天"), ui.ComboBox({"ID": "DateMode", "Weight": 0, "MinimumSize": [110, 0],
+                                              "ToolTip": "全部日期、最新一天，或只做指定的日期資料夾"}),
+                ui.LineEdit({"ID": "Dates", "PlaceholderText": "選「指定日期」時填日期資料夾名稱，多個用空格分開"}),
+                ui.Button({"ID": "BtnScan", "Text": "分析素材", "Weight": 0,
+                           "ToolTip": "讀取大檔資料夾，列出每張卡和影片支數；有問題會跳出提醒"})),
+            ui.Label({"Text": "② 確認素材　看支數對不對、哪些卡已經做過", "Weight": 0, "StyleSheet": "font-weight: bold; font-size: 14px; color: #e8a33d; padding-top: 6px;"}),
             ui.Tree({"ID": "Tree", "SortingEnabled": False, "Weight": 3,
                      "SelectionMode": "ExtendedSelection",
-                     "Events": {"ItemClicked": True, "ItemSelectionChanged": True}}),
-            row(lbl("LUT"), ui.LineEdit({"ID": "LutSearch", "PlaceholderText": "搜尋 LUT，例：FX3 709", "Weight": 1}),
+                     "Events": {"ItemClicked": True, "ItemSelectionChanged": True},
+                     "ToolTip": "每張卡一列；可以點選（按住 Cmd 多選）來套用 LUT"}),
+            row(ui.Label({"Text": "LUT（先點選卡）", "Weight": 0}),
+                ui.LineEdit({"ID": "LutSearch", "PlaceholderText": "搜尋 LUT，例：FX3 709", "Weight": 1,
+                             "ToolTip": "打幾個字縮小 LUT 清單，例如 FX3 709"}),
                 ui.ComboBox({"ID": "LutCombo", "Weight": 2}),
                 ui.Button({"ID": "BtnLutFile", "Text": "瀏覽…", "Weight": 0})),
-            row(ui.Label({"Text": "在清單選好卡號（可多選），再按：", "Weight": 1}),
-                ui.Button({"ID": "BtnLutAll", "Text": "全部套用", "Weight": 0}),
-                ui.Button({"ID": "BtnLutSel", "Text": "套用到選取", "Weight": 0}),
-                ui.Button({"ID": "BtnLutClear", "Text": "選取不加 LUT", "Weight": 0})),
+            row(ui.Label({"Text": "", "Weight": 1}),
+                ui.Button({"ID": "BtnLutSel", "Text": "套用到選取的卡", "Weight": 0,
+                           "ToolTip": "把選好的 LUT 套到選取的卡"}),
+                ui.Button({"ID": "BtnLutAll", "Text": "全部套用", "Weight": 0,
+                           "ToolTip": "把選好的 LUT 套到全部的卡"}),
+                ui.Button({"ID": "BtnLutClear", "Text": "選取的卡不加", "Weight": 0,
+                           "ToolTip": "讓選取的卡不加 LUT"})),
+            ui.Label({"Text": "③ 小檔規格", "Weight": 0, "StyleSheet": "font-weight: bold; font-size: 14px; color: #e8a33d; padding-top: 6px;"}),
+            row(lbl("格式"), ui.ComboBox({"ID": "Fmt", "Weight": 2,
+                                         "ToolTip": "小檔的檔案格式；剪接用 ProRes 422 Proxy 最穩"}),
+                lbl("畫面大小"), ui.ComboBox({"ID": "Res", "Weight": 1,
+                                            "ToolTip": "小檔的畫面大小"}),
+                ui.Button({"ID": "BtnAdv", "Text": "進階設定…", "Weight": 0,
+                           "ToolTip": "聲音、畫質、要做哪些步驟、已有小檔要不要重轉"})),
+            ui.Label({"Text": "　平常用 ProRes 422 Proxy、1920×1080 就好。", "Weight": 0}),
+            row(lbl("分層方式"), ui.Label({"ID": "LayoutSum", "Text": "", "Weight": 1}),
+                ui.Button({"ID": "BtnLayout", "Text": "看預覽／變更分層…", "Weight": 0,
+                           "ToolTip": "看 timeline 和小檔資料夾會怎麼分層，需要時再改"})),
+            ui.Label({"ID": "LyWarn", "Text": "", "Weight": 0, "MinimumSize": [0, 22]}),
+            ui.Label({"Text": "④ 開始做小檔", "Weight": 0, "StyleSheet": "font-weight: bold; font-size: 14px; color: #e8a33d; padding-top: 6px;"}),
+            ui.Label({"ID": "RunSum", "Text": "", "Weight": 0, "WordWrap": True, "MinimumSize": [0, 44]}),
+            row(ui.CheckBox({"ID": "CkStart", "Text": "排好後直接開始輸出（不勾：排好佇列，由你到 Deliver 按輸出）", "Checked": False,
+                             "ToolTip": "不勾的話只排進 Deliver 佇列，你確認後再自己按輸出"})),
+            row(ui.Button({"ID": "BtnRun", "Text": "開始做小檔", "Weight": 1, "MinimumSize": [0, 36], "StyleSheet": "QPushButton{background:#c98a2b;color:#1b1b1f;font-weight:bold;font-size:15px;border-radius:4px;min-height:34px;padding:4px;} QPushButton:disabled{background:#3a3a42;color:#80808a;}",
+                           "ToolTip": "建資料夾、匯入、建 timeline、排輸出；已經做好的小檔不會重轉"})),
+            row(ui.Button({"ID": "BtnCheck", "Text": "檢查小檔", "Weight": 0,
+                           "ToolTip": "比對每支小檔和大檔的長度，找出缺少或壞掉的"}),
+                ui.CheckBox({"ID": "CkFileOnly", "Text": "快速檢查（只看檔案，不動專案）", "Checked": True, "Weight": 0,
+                             "ToolTip": "勾著＝只讀檔案；不勾＝完整檢查，會先整理檔名、匯入小檔並存檔"}),
+                ui.Button({"ID": "BtnFix", "Text": "整理小檔檔名", "Weight": 0,
+                           "ToolTip": "Resolve 輸出的檔名和原檔不同時，改回原檔名"}),
+                ui.Button({"ID": "BtnName", "Text": "改名／整理…", "Weight": 0,
+                           "ToolTip": "改小檔資料夾和 timeline 的名稱，或把已建好的小檔搬到新位置"}),
+                ui.Label({"Text": "", "Weight": 1}),
+                ui.Button({"ID": "BtnHelp", "Text": "使用說明", "Weight": 0,
+                           "ToolTip": "打開圖文說明書"}),
+                ui.Button({"ID": "BtnFaq", "Text": "遇到問題", "Weight": 0,
+                           "ToolTip": "看到警示時怎麼處理"}),
+                ui.Button({"ID": "BtnClose", "Text": "關閉", "Weight": 0})),
+            ui.Label({"Text": "進度與結果", "Weight": 0}),
+            ui.TextEdit({"ID": "Log", "ReadOnly": True, "Weight": 2}),
+        ]))
+    itm = win.GetItems()
+
+    def arow(*w):
+        return ui.HGroup({"Weight": 0, "Spacing": 6}, list(w))
+
+    def albl(t):
+        return ui.Label({"Text": t, "Weight": 0, "MinimumSize": [80, 0]})
+
+    # 分層設定與預覽：獨立小視窗
+    layout_win = disp.AddWindow(
+        {"ID": "PFLayout", "WindowTitle": "轉檔小精靈｜分層設定與預覽", "Geometry": [160, 100, 900, 560]},
+        ui.VGroup({"Spacing": 6}, [
+            ui.Label({"Text": "決定 Media Pool 裡 timeline 怎麼分、硬碟上小檔資料夾怎麼分。一般不用改，維持預設即可。", "Weight": 0}),
             ui.HGroup({"Weight": 1, "Spacing": 14}, [
                 # 左：Timeline（Media Pool）
                 ui.VGroup({"Weight": 1, "Spacing": 4}, [
@@ -3092,7 +3168,7 @@ def main_ui():
                             ui.Label({"Text": "", "Weight": 1}),
                         ]),
                         ui.TextEdit({"ID": "TlTree", "ReadOnly": True, "Weight": 1,
-                                     "MinimumSize": [0, 160], "Text": "先按「分析」"}),
+                                     "MinimumSize": [0, 160], "Text": "先按「分析素材」"}),
                     ]),
                 ]),
                 # 右：小檔資料夾（硬碟）
@@ -3105,45 +3181,28 @@ def main_ui():
                             ui.CheckBox({"ID": "LyCamMerge", "Text": "機器多層合成一層", "Weight": 0}),
                             ui.CheckBox({"ID": "LyCardOn", "Text": "卡號層", "Weight": 0}),
                             ui.Button({"ID": "BtnLyReset", "Text": "恢復預設", "Weight": 0}),
-                            ui.Button({"ID": "BtnName", "Text": "改名／整理…", "Weight": 0}),
                             ui.Label({"Text": "", "Weight": 1}),
                         ]),
                         ui.TextEdit({"ID": "LyTree", "ReadOnly": True, "Weight": 1,
-                                     "MinimumSize": [0, 160], "Text": "先按「分析」"}),
+                                     "MinimumSize": [0, 160], "Text": "先按「分析素材」"}),
                     ]),
                 ]),
             ]),
-            ui.Label({"ID": "LyWarn", "Text": "", "Weight": 0, "MinimumSize": [0, 22]}),
-            row(lbl("小檔規格"), ui.ComboBox({"ID": "Fmt", "Weight": 2}),
-                lbl("解析度"), ui.ComboBox({"ID": "Res", "Weight": 1}),
-                lbl("比例不同時"), ui.ComboBox({"ID": "Fit", "Weight": 2}),
-                ui.Button({"ID": "BtnAdv", "Text": "進階輸出設定…", "Weight": 0})),
-            row(ui.CheckBox({"ID": "CkDirs", "Text": "建立小檔資料夾", "Checked": True}),
-                ui.CheckBox({"ID": "CkImport", "Text": "建分類夾並匯入", "Checked": True}),
-                ui.CheckBox({"ID": "CkTl", "Text": "每張卡建 timeline（含 LUT）", "Checked": True}),
-                ui.CheckBox({"ID": "CkJobs", "Text": "加入輸出佇列", "Checked": True}),
-                ui.CheckBox({"ID": "CkStart", "Text": "直接開始輸出", "Checked": False})),
-            row(ui.Button({"ID": "BtnRun", "Text": "執行", "Weight": 1}),
-                ui.Button({"ID": "BtnFix", "Text": "整理小檔檔名", "Weight": 0}),
-                ui.Button({"ID": "BtnCheck", "Text": "檢查小檔", "Weight": 0}),
-                ui.CheckBox({"ID": "CkFileOnly", "Text": "只檢查檔案", "Checked": True, "Weight": 0}),
-                ui.Button({"ID": "BtnHelp", "Text": "使用說明", "Weight": 0}),
-                ui.Button({"ID": "BtnFaq", "Text": "常見問題", "Weight": 0}),
-                ui.Button({"ID": "BtnClose", "Text": "關閉", "Weight": 0})),
-            ui.TextEdit({"ID": "Log", "ReadOnly": True, "Weight": 2}),
+            arow(ui.Label({"Text": "", "Weight": 1}), ui.Button({"ID": "BtnLayoutOK", "Text": "完成", "Weight": 0})),
         ]))
-    itm = win.GetItems()
+    itm.update(layout_win.GetItems())
 
-    # 進階輸出設定：獨立小視窗（不用隱藏元件，避免擋住主視窗點擊）
-    def arow(*w):
-        return ui.HGroup({"Weight": 0, "Spacing": 6}, list(w))
-
-    def albl(t):
-        return ui.Label({"Text": t, "Weight": 0, "MinimumSize": [80, 0]})
-
+    # 進階設定：獨立小視窗（不用隱藏元件，避免擋住主視窗點擊）
     adv_win = disp.AddWindow(
-        {"ID": "PFAdv", "WindowTitle": "進階輸出設定", "Geometry": [200, 160, 620, 430]},
+        {"ID": "PFAdv", "WindowTitle": "進階設定", "Geometry": [200, 120, 640, 600]},
         ui.VGroup({"Spacing": 8}, [
+            ui.Label({"Text": "要做哪些步驟（一般全部勾著）", "Weight": 0, "StyleSheet": "font-weight: bold; color: #e8a33d;"}),
+            arow(ui.CheckBox({"ID": "CkDirs", "Text": "建立小檔資料夾", "Checked": True}),
+                 ui.CheckBox({"ID": "CkImport", "Text": "建分類夾並匯入大檔", "Checked": True})),
+            arow(ui.CheckBox({"ID": "CkTl", "Text": "每張卡建 timeline（含 LUT）", "Checked": True}),
+                 ui.CheckBox({"ID": "CkJobs", "Text": "加入 Deliver 輸出佇列", "Checked": True})),
+            arow(albl("比例不同時"), ui.ComboBox({"ID": "Fit"})),
+            ui.Label({"Text": "聲音與畫質", "Weight": 0, "StyleSheet": "font-weight: bold; color: #e8a33d; padding-top: 6px;"}),
             arow(ui.CheckBox({"ID": "AdvAudio", "Text": "輸出聲音"})),
             arow(albl("聲音軌道"), ui.ComboBox({"ID": "AdvTrack"})),
             arow(albl("聲音格式"), ui.ComboBox({"ID": "AdvACodec"})),
@@ -3162,6 +3221,8 @@ def main_ui():
             arow(ui.Label({"Text": "", "Weight": 1}), ui.Button({"ID": "BtnAdvOK", "Text": "完成", "Weight": 0})),
         ]))
     aitm = adv_win.GetItems()
+    for k in ("CkDirs", "CkImport", "CkTl", "CkJobs", "Fit"):
+        itm[k] = aitm[k]
 
     # 警示視窗：大檔有問題、有素材沒納入、支數對不上時自動跳出
     warn_win = disp.AddWindow(
@@ -3366,8 +3427,8 @@ def main_ui():
     itm["CkFileOnly"].Checked = bool(S.get("check_files_only", True))
     tree = itm["Tree"]
     tree.ColumnCount = 7
-    tree.SetHeaderLabels(["卡號（大檔來源）", "支數", "已匯入", "大小 GB", "已有小檔", "LUT", "小檔位置"])
-    for i, w in enumerate([250, 45, 60, 60, 65, 180, 250]):
+    tree.SetHeaderLabels(["卡（大檔資料夾）", "影片支數", "大小 GB", "小檔進度", "已進專案", "LUT", "小檔位置"])
+    for i, w in enumerate([240, 65, 65, 170, 70, 170, 230]):
         tree.ColumnWidth[i] = w
 
     LY = (("date", "Date"), ("cam", "Cam"), ("card", "Card"))
@@ -3389,11 +3450,84 @@ def main_ui():
         S["layout"] = LAYOUT
         S["tl_layout"] = TL_LAYOUT
 
+    STEPS = ("① 選資料夾", "② 分析素材", "③ 確認規格", "④ 開始做小檔")
+
+    def update_guide():
+        """1.27 新手版：最上面的「下一步」、步驟條、按鈕能不能按、④ 的執行摘要。只改顯示，不影響任何動作。"""
+        try:
+            src = norm_path(itm["Src"].Text)
+            dst = norm_path(itm["Dst"].Text)
+            cards = state["cards"]
+            todo_cards = todo_clips = full_cards = all_clips = 0
+            for c in cards:
+                total = len(c["clips"])
+                done = c.get("done", 0) if c.get("proxy_dir") else 0
+                all_clips += total
+                if done < total:
+                    todo_cards += 1
+                    todo_clips += total - done
+                else:
+                    full_cards += 1
+            fresh = bool(cards) and state.get("scan_sig") == scan_sig()
+            queued = fresh and state.get("queued") and todo_cards and not aitm["AdvRedo"].Checked
+            if not src:
+                step, hint = 1, "① 按「選擇…」選原始素材（大檔）資料夾"
+            elif not dst:
+                step, hint = 1, "① 選小檔要放哪裡（要在大檔資料夾外面）"
+            elif not cards:
+                step, hint = 2, "② 按「分析素材」，看有哪些卡、幾支影片"
+            elif state.get("scan_sig") != scan_sig():
+                step, hint = 2, "② 大檔資料夾或日期改過了，按「分析素材」重新分析（直接按「開始做小檔」也會先重新分析）"
+            elif queued:
+                step, hint = 4, ("④ 輸出工作已經排好：到 Deliver 頁確認佇列，按「Render All」開始輸出"
+                                 "（輸出完回來按「分析素材」，清單會更新）")
+            elif not todo_cards and not aitm["AdvRedo"].Checked:
+                step, hint = 5, "小檔都做好了。之後拷了新的卡，再按「分析素材」→「開始做小檔」就好"
+            else:
+                step, hint = 3, "③ 確認清單、LUT 和規格，再按最下面的「開始做小檔」"
+            itm["NextHint"].Text = ("✅ " if step == 5 else "▶ 下一步：") + hint
+            itm["Steps"].Text = "　›　".join(("✓ " + t) if i + 1 < step else ("【%s】" % t if i + 1 == step else t)
+                                            for i, t in enumerate(STEPS))
+            itm["BtnScan"].Enabled = bool(src)
+            itm["BtnRun"].Enabled = bool(src and dst and cards)
+            if step < 3:
+                itm["RunSum"].Text = "按「分析素材」之後，這裡會寫出這次要做什麼。"
+                return
+            if queued:
+                itm["RunSum"].Text = ("已經排進 Deliver 輸出佇列，還沒開始輸出（%d 張卡、%d 支）。"
+                                      "到 Deliver 頁按「Render All」；要在這裡直接輸出，勾下面的「排好後直接開始輸出」再按一次。"
+                                      % (todo_cards, todo_clips))
+                return
+            if aitm["AdvRedo"].Checked:
+                text = "已勾「已有小檔也重新輸出」：%d 張卡、%d 支會全部重新輸出（覆蓋舊的小檔）。" % (len(cards), all_clips)
+            elif not todo_cards:
+                itm["RunSum"].Text = ("小檔都做好了，按「開始做小檔」也不會重新輸出。"
+                                      "要整批換規格重轉：進階設定勾「已有小檔也重新輸出」。")
+                return
+            else:
+                text = "這次會做：%d 張卡、%d 支" % (todo_cards, todo_clips)
+                if full_cards:
+                    text += "（%d 張卡已做好，跳過）" % full_cards
+                text += " → %s、%s，放到 %s。" % (itm["Fmt"].CurrentText, itm["Res"].CurrentText,
+                                                os.path.basename(dst.rstrip("/")) or dst)
+            acts = [t for k, t in (("CkDirs", "建小檔資料夾"), ("CkImport", "匯入大檔"),
+                                   ("CkTl", "每張卡建 timeline"), ("CkJobs", "排進 Deliver 輸出佇列"))
+                    if itm[k].Checked]
+            if acts:
+                text += "\n會" + "、".join(acts)
+                if itm["CkJobs"].Checked:
+                    text += "，排好後直接開始輸出" if itm["CkStart"].Checked else "，排好後由你到 Deliver 按輸出"
+                text += "。"
+            itm["RunSum"].Text = text
+        except Exception as e:
+            print("（更新提示時出錯：%s）" % e)
+
     def update_preview():
         if not state["cards"]:
-            itm["LyTree"].PlainText = "先按「分析」"
-            itm["TlTree"].PlainText = "先按「分析」"
+            itm["LyTree"].PlainText = "先按「分析素材」"
+            itm["TlTree"].PlainText = "先按「分析素材」"
             itm["LyWarn"].Text = ""
+            update_guide()
             return
         dst = norm_path(itm["Dst"].Text)
         itm["LyTree"].PlainText = preview_tree(state["cards"], os.path.basename(dst) if dst else "（小檔資料夾）")
@@ -3408,6 +3542,7 @@ def main_ui():
         if state.get("stale"):
             msgs.append(state["stale"])
         itm["LyWarn"].Text = ("⚠️ " + "｜".join(msgs)) if msgs else ""
+        update_guide()
 
     def check_stale():
         """有沒有小檔還放在舊位置（和現在的改名／分層設定對不上）。回傳要搬的清單。"""
@@ -3425,13 +3560,36 @@ def main_ui():
                 len(moves), sum(len(m["files"]) for m in moves))
         return moves
 
+    def layout_summary():
+        def _fmt(lay):
+            parts = []
+            if lay["date"].get("on"):
+                parts.append("日期")
+            if lay["cam"].get("on"):
+                parts.append("機器（合成一層）" if lay["cam"].get("merge") else "機器")
+            if lay["card"].get("on"):
+                parts.append("卡號")
+            return " › ".join(parts) if parts else "不分層"
+        itm["LayoutSum"].Text = "Timeline：%s　｜　小檔資料夾：%s" % (_fmt(TL_LAYOUT), _fmt(LAYOUT))
+
     def on_layout(ev):
         read_layout_ui()
+        layout_summary()
         state["plan_sig"] = None
         if state["cards"]:
             set_proxy_root(state["cards"], norm_path(itm["Dst"].Text))
             check_stale()
             refresh_tree()
+
+    def on_layout_open(ev):
+        layout_win.Show()
+        try:
+            layout_win.Raise()
+        except Exception:
+            pass
+
+    def on_layout_close(ev):
+        layout_win.Hide()
 
     # ── 改名／整理 ──
     def load_naming_ui():
@@ -3481,7 +3639,7 @@ def main_ui():
             if state.get("stale"):
                 info.append("已有小檔在舊位置，按下面的「預覽會怎麼搬」")
         else:
-            info.append("規則已記下；先在主視窗按「分析」才看得到結果")
+            info.append("規則已記下；先在主視窗按「分析素材」才看得到結果")
         nitm["NmInfo"].Text = "｜".join(info)
 
     def on_name(ev):
@@ -3499,7 +3657,7 @@ def main_ui():
 
     def on_nm_list(ev):
         if not state["cards"]:
-            nitm["NmInfo"].Text = "先在主視窗按「分析」，才知道有哪些資料夾名稱"
+            nitm["NmInfo"].Text = "先在主視窗按「分析素材」，才知道有哪些資料夾名稱"
             return
         cur = str(nitm["NmRules"].PlainText or "").rstrip("\n")
         had = {(r, old.lower()) for r, whole, old, _new in parse_rules(cur)[0] if whole}
@@ -3521,10 +3679,10 @@ def main_ui():
         """整理前的共同檢查。回傳 (小檔資料夾, moves, notes, unsettled)；不能做時回傳 None。"""
         on_naming_apply(None)
         if not state["cards"]:
-            nitm["NmPlan"].PlainText = "先在主視窗選好大檔資料夾和小檔資料夾，按「分析」。"
+            nitm["NmPlan"].PlainText = "先在主視窗選好大檔資料夾和小檔資料夾，按「分析素材」。"
             return None
         if state.get("scan_sig") != scan_sig():   # 1.26：分析之後改過大檔資料夾或日期範圍
-            nitm["NmPlan"].PlainText = "主視窗的大檔資料夾或日期範圍改過了，請先在主視窗按「分析」，再回來整理。"
+            nitm["NmPlan"].PlainText = "主視窗的大檔資料夾或日期範圍改過了，請先在主視窗按「分析素材」，再回來整理。"
             return None
         dst = norm_path(itm["Dst"].Text)
         if not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
@@ -3628,7 +3786,7 @@ def main_ui():
                         if _in_old(j.get("TargetDir") or "")
                         and (proj.GetRenderJobStatus(j.get("JobId")) or {}).get("JobStatus") not in ("Complete", "Failed", "Cancelled")]
                 if pend:
-                    issues.append("輸出佇列裡有 %d 個還沒輸出的工作指向舊資料夾：請到 Deliver 頁刪掉它們，再按「執行」重新排" % len(pend))
+                    issues.append("輸出佇列裡有 %d 個還沒輸出的工作指向舊資料夾：請到 Deliver 頁刪掉它們，再按「開始做小檔」重新排" % len(pend))
             except Exception:
                 pass
             try:   # 之前做完整檢查時匯入專案的小檔，路徑變了會顯示離線
@@ -3665,12 +3823,14 @@ def main_ui():
         TL_LAYOUT.update(json.loads(json.dumps(DEFAULT_TL_LAYOUT)))
         load_layout_ui()
         on_layout(ev)
+        layout_summary()
 
     def on_layout_reset(ev):
         LAYOUT.clear()
         LAYOUT.update(json.loads(json.dumps(DEFAULT_LAYOUT)))
         load_layout_ui()
         on_layout(ev)
+        layout_summary()
 
     ADV = dict(DEFAULT_ADV, **(S.get("adv") or {}))
 
@@ -3705,6 +3865,11 @@ def main_ui():
     def adv_summary():
         a = read_adv()
         bits = []
+        if not all(itm[k].Checked for k in ("CkDirs", "CkImport", "CkTl", "CkJobs")):
+            bits.append("只做部分步驟")
+        fit_t = itm["Fit"].CurrentText
+        if fit_t and fit_t != FITS[0][0]:
+            bits.append(fit_t.split()[0])
         if not a["audio"]:
             bits.append("無聲")
         else:
@@ -3724,7 +3889,7 @@ def main_ui():
             bits.append("不改檔名")
         if a.get("redo"):
             bits.append("已有小檔也重轉")
-        itm["BtnAdv"].Text = "進階輸出設定…" + ("（%s）" % "、".join(bits) if bits else "")
+        itm["BtnAdv"].Text = "進階設定…" + ("（%s）" % "、".join(bits) if bits else "")
 
     def on_adv(ev):
         adv_win.Show()
@@ -3736,6 +3901,7 @@ def main_ui():
     def on_adv_close(ev):
         adv_summary()
         adv_win.Hide()
+        update_guide()
 
     def lut_label(k):
         v = state["luts"].get(k, "")
@@ -3745,11 +3911,21 @@ def main_ui():
         tree.Clear()
         for c in state["cards"]:
             it = tree.NewItem()
+            n = len(c["clips"])
             it.Text[0] = c["key"]
-            it.Text[1] = str(len(c["clips"]))
-            it.Text[2] = ("%d/%d" % (len(c["clips"]) - len(c["missing"]), len(c["clips"]))) if "missing" in c else "—"
-            it.Text[3] = "%.1f" % (c["size"] / 1e9)
-            it.Text[4] = ("%d/%d" % (c["done"], len(c["clips"]))) if c.get("proxy_dir") else "—"
+            it.Text[1] = str(n)
+            it.Text[2] = "%.1f" % (c["size"] / 1e9)
+            if not c.get("proxy_dir"):
+                it.Text[3] = "—"
+            else:
+                done = c.get("done", 0)
+                if done >= n:
+                    it.Text[3] = "✓ 全部做好"
+                elif done == 0:
+                    it.Text[3] = "還沒做"
+                else:
+                    it.Text[3] = "缺 %d 支，只補缺的" % (n - done)
+            it.Text[4] = ("%d/%d" % (n - len(c["missing"]), n)) if "missing" in c else "—"
             it.Text[5] = lut_label(c["key"])
             it.Text[6] = "/".join(proxy_rel(c["parts"])) or "（直接放在小檔資料夾）"
             tree.AddTopLevelItem(it)
@@ -3777,6 +3953,7 @@ def main_ui():
                 set_proxy_root(state["cards"], p)
                 check_stale()
                 refresh_tree()
+            update_guide()
 
     def selected_dates(src):
         mode = itm["DateMode"].CurrentText
@@ -3812,12 +3989,13 @@ def main_ui():
             src = real
         itm["Src"].Text = src
         if not os.path.isdir(src):
-            log("❌ 大檔資料夾不存在：%s" % src)
+            log("❌ 找不到原始素材（大檔）資料夾：%s。請按「選擇…」重新選，或確認硬碟有接上" % src)
             return
         itm["Dst"].Text = norm_path(itm["Dst"].Text)
         dates = selected_dates(src)
         log("🔍 分析中：%s %s" % (src, "（%s）" % " ".join(dates) if dates else "（全部）"))
         state["cards"] = scan(src, itm["Dst"].Text, dates)
+        state["queued"] = False
         state["src"], state["plan_sig"] = src, None
         state["scan_sig"] = scan_sig()
         for c in state["cards"]:
@@ -3844,9 +4022,15 @@ def main_ui():
         log("　" + head)
         for ln in lines[:40]:
             log("　⚠️ " + ln)
+        n_warn = sum(1 for x in LAST_SCAN["problems"] if x["lv"] == "warn")
         if lines:
-            show_warn("分析大檔時有 %d 個地方要注意（%s）" % (
-                sum(1 for x in LAST_SCAN["problems"] if x["lv"] == "warn"), head), lines)
+            show_warn("分析大檔時有 %d 個地方要注意（%s）" % (n_warn, head), lines)
+        if not state["cards"]:
+            log("⚠️ 沒有找到任何卡：請確認選的是攝影機原檔的資料夾")
+        elif lines:
+            log("⚠️ 分析完成：%d 張卡、%d 支影片；有 %d 個地方要注意（已跳出視窗）" % (len(state["cards"]), n, n_warn or len(lines)))
+        else:
+            log("✅ 分析完成：%d 張卡、%d 支影片，沒有發現問題" % (len(state["cards"]), n))
 
     def chosen_lut():
         t = itm["LutCombo"].CurrentText
@@ -3866,7 +4050,7 @@ def main_ui():
     def on_lut_sel(ev):
         ks = sel_keys()
         if not ks:
-            log("請先在清單選取卡號")
+            log("請先在上面清單點選要套用的卡（按住 Cmd 可多選）")
             return
         set_lut(ks, chosen_lut())
 
@@ -3917,7 +4101,7 @@ def main_ui():
             lines = ["這些卡已經有小檔，但放在舊的位置（和現在的改名／分層設定不同）："]
             lines += ["　%s：%d 個，在 %s" % (m["card"]["key"], len(m["files"]),
                                            "、".join(os.path.relpath(d, dst) for d in m["from"])) for m in stale[:40]]
-            lines += ["", "請按「改名／整理…」→「開始整理」把它們搬到新位置，再按「執行」。",
+            lines += ["", "請按「改名／整理…」→「開始整理」把它們搬到新位置，再按「開始做小檔」。",
                       "（不想搬的話：把改名規則和分層改回原本的樣子。）"]
             log("❌ 還沒執行：" + state["stale"])
             show_warn("還沒執行：" + state["stale"], lines)
@@ -3946,6 +4130,7 @@ def main_ui():
         issues = []
         try:
             issues = run_pipeline(resolve, state["cards"], opts, log) or []
+            state["queued"] = bool(opts.get("add_jobs") and not opts.get("start_render"))
         except Exception as e:
             import traceback
             log("❌ 錯誤：%s\n%s" % (e, traceback.format_exc()))
@@ -3960,6 +4145,11 @@ def main_ui():
             c["done"] = count_done(c)
         mark_imported(state["cards"], project_media_paths(resolve))
         refresh_tree()
+        if issues:
+            log("⚠️ 做完了，但有 %d 件事要注意（已跳出視窗）" % len(issues))
+        else:
+            log("✅ 做完了" + ("　排了輸出工作的話，請到 Deliver 頁確認佇列，按「Render All」開始輸出"
+                            if (itm["CkJobs"].Checked and not itm["CkStart"].Checked) else ""))
 
     def guard_source(what):
         """小檔資料夾和大檔資料夾重疊時，不做任何會改檔名的事。擋下時回傳 True。"""
@@ -4034,6 +4224,7 @@ def main_ui():
         save_settings(S)
         try:
             warn_win.Hide()
+            layout_win.Hide()
             adv_win.Hide()
             name_win.Hide()
             help_win.Hide()
@@ -4077,32 +4268,44 @@ def main_ui():
     name_win.On.BtnNmMove.Clicked = on_nm_move
     name_win.On.BtnNmOK.Clicked = on_name_close
     name_win.On.PFName.Close = on_name_close
+    win.On.BtnLayout.Clicked = on_layout_open
+    layout_win.On.BtnLayoutOK.Clicked = on_layout_close
+    layout_win.On.PFLayout.Close = on_layout_close
     for _k, _n in LY:
-        setattr(getattr(win.On, "Ly%sOn" % _n), "Clicked", on_layout)
-    win.On.LyCamMerge.Clicked = on_layout
-    win.On.BtnLyReset.Clicked = on_layout_reset
+        setattr(getattr(layout_win.On, "Ly%sOn" % _n), "Clicked", on_layout)
+    layout_win.On.LyCamMerge.Clicked = on_layout
+    layout_win.On.BtnLyReset.Clicked = on_layout_reset
     win.On.Tree.ItemClicked = lambda ev: update_preview()
     win.On.Tree.ItemSelectionChanged = lambda ev: update_preview()
     win.On.Dst.TextChanged = lambda ev: update_preview()
+    win.On.Src.TextChanged = lambda ev: update_guide()
+    win.On.DateMode.CurrentIndexChanged = lambda ev: update_guide()
+    win.On.Dates.TextChanged = lambda ev: update_guide()
+    win.On.Fmt.CurrentIndexChanged = lambda ev: update_guide()
+    win.On.Res.CurrentIndexChanged = lambda ev: update_guide()
+    win.On.CkStart.Clicked = lambda ev: update_guide()
     for _k, _n in LY:
-        setattr(getattr(win.On, "Tl%sOn" % _n), "Clicked", on_layout)
-    win.On.TlCamMerge.Clicked = on_layout
-    win.On.BtnTlReset.Clicked = on_tl_reset
+        setattr(getattr(layout_win.On, "Tl%sOn" % _n), "Clicked", on_layout)
+    layout_win.On.TlCamMerge.Clicked = on_layout
+    layout_win.On.BtnTlReset.Clicked = on_tl_reset
     win.On.PFWin.Close = on_close
 
     fill_lut_combo("")
     load_layout_ui()
+    layout_summary()
     load_naming_ui()
     naming_summary()
     load_adv()
     adv_summary()
+    update_guide()
     state["tree_ready"] = True
     log("轉檔小精靈 %s｜專案：%s" % (VERSION, project.GetName() if project else "（無）"))
-    log("選好大檔資料夾 → 分析 → 設定 LUT 與規格 → 執行")
+    log("照上面 ①→④ 做：選資料夾 → 分析素材 → 確認規格 → 開始做小檔")
     log("（資料夾也可以直接貼上路徑，或從 Finder 拖進欄位）")
-    log("第一次用？按右下角「使用說明」看圖文說明，「常見問題」看警示怎麼處理")
+    log("第一次用？按「使用說明」看圖文說明；看到警示按「遇到問題」")
     if os.environ.get("PF_UI_SELFTEST"):
         state["h"] = {"scan": on_scan, "layout": on_layout, "reset": on_layout_reset, "tl_reset": on_tl_reset,
+                      "layout_open": on_layout_open, "layout_close": on_layout_close, "layout_win": layout_win,
                       "adv": on_adv, "adv_close": on_adv_close, "read_adv": read_adv,
                       "adv_win": adv_win, "aitm": aitm, "check": on_check, "fix": on_fix, "run": on_run,
                       "warn_win": warn_win, "witm": witm, "show_warn": show_warn,
@@ -4111,7 +4314,7 @@ def main_ui():
                       "nm_move": on_nm_move, "name_win": name_win, "nitm": nitm, "S": S,
                       "help": on_help, "faq": on_faq, "help_win": help_win, "hitm": hitm, "show_help": show_help,
                       "upd_check": run_update_check, "upd_go": on_upd_go, "upd_later": on_upd_later,
-                      "upd_skip": on_upd_skip, "help_upd": on_help_upd, "upd_win": upd_win, "uitm": uitm}
+                      "upd_skip": on_upd_skip, "help_upd": on_help_upd, "upd_win": upd_win, "uitm": uitm, "guide": update_guide}
         return win, itm, disp, state
     win.Show()
     try:
