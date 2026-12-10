@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.27"
+VERSION = "1.28"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -1724,6 +1724,7 @@ def run_pipeline(resolve, cards, opts, log):
     project = pm.GetCurrentProject()
     if not project:
         log("❌ 沒有開啟的 Resolve 專案")
+        opts["blocked"] = True
         return ["沒有開啟的 Resolve 專案，沒有執行"]
     try:
         busy = bool(project.IsRenderingInProgress())
@@ -1731,6 +1732,7 @@ def run_pipeline(resolve, cards, opts, log):
         busy = False
     if busy:   # 1.26：Resolve 正在輸出時不改專案、不動佇列（會改到正在輸出的解析度、刪到待輸出的工作）
         log("❌ Resolve 正在輸出，沒有執行。請等輸出結束（或在 Deliver 停止輸出）再按一次「開始做小檔」")
+        opts["blocked"] = True
         return ["Resolve 正在輸出，沒有執行：請等輸出結束（或在 Deliver 停止輸出）再按一次「開始做小檔」"]
     if opts.get("src") and (opts.get("make_dirs") or opts.get("add_jobs")):
         dst0 = opts.get("dst") or ""
@@ -1739,6 +1741,7 @@ def run_pipeline(resolve, cards, opts, log):
             and _under(_pkey(os.path.realpath(c["proxy_dir"])), _pkey(os.path.realpath(opts["src"])))]
         if inside:   # 1.26：介面以外的呼叫也要擋（小檔不能放進大檔資料夾）
             log("❌ 有 %d 張卡的小檔會被放進大檔資料夾裡面，沒有執行" % len(inside))
+            opts["blocked"] = True
             return ["有 %d 張卡的小檔會被放進大檔資料夾裡面，沒有執行" % len(inside)]
     mp = project.GetMediaPool()
     job_ids = []
@@ -1747,14 +1750,16 @@ def run_pipeline(resolve, cards, opts, log):
     covered = set()      # 已有輸出工作（或小檔已齊）的卡
     t0 = time.time()
     if (opts.get("make_dirs") or opts.get("add_jobs")) and not all(c.get("proxy_dir") for c in cards):
-        log("❌ 還沒選小檔資料夾：請先在「小檔資料夾」選好位置（只匯入或只建 timeline 可以不選）")
+        log("❌ 還沒選小檔要放哪裡：請先在「小檔要放哪裡」選好位置（只匯入或只建 timeline 的話，到「進階設定」取消「建立小檔資料夾」和「加入 Deliver 輸出佇列」就不用選）")
+        opts["blocked"] = True
         return ["還沒選小檔資料夾，沒有執行"]
     if opts.get("make_dirs") or opts.get("add_jobs"):
         bad = proxy_conflicts(cards)
         if bad:
-            log("❌ 小檔資料夾分層會讓 %d 個檔案同名互相覆蓋，請打開「卡號層」或調整命名：" % len(bad))
+            log("❌ 小檔資料夾分層會讓 %d 個檔案同名互相覆蓋，請在「看預覽／變更分層…」打開「卡號層」，或調整改名規則：" % len(bad))
             for b in bad[:10]:
                 log("    " + b)
+            opts["blocked"] = True
             return ["有 %d 個檔案同名會互相覆蓋，沒有執行：" % len(bad)] + bad[:20]
         merged = naming_merges(cards)
         if merged:
@@ -1762,6 +1767,7 @@ def run_pipeline(resolve, cards, opts, log):
             log("❌ 改名規則會讓不同卡號的小檔放進同一個資料夾，請調整規則：")
             for b in merged[:10]:
                 log("    " + b)
+            opts["blocked"] = True
             return ["改名規則會讓 %d 個資料夾混進不同卡的小檔，沒有執行。請調整改名規則：" % len(merged)] + merged[:20]
 
     # 1. 建資料夾
@@ -2239,6 +2245,7 @@ def run_pipeline(resolve, cards, opts, log):
                     if is_preset:
                         if not project.LoadRenderPreset(fmt[len(PRESET_TAG):]):
                             log("❌ 找不到輸出預設：%s" % fmt)
+                            opts["blocked"] = True
                             return issues + ["找不到輸出預設：%s，沒有排輸出" % fmt]
                     elif base_preset:
                         project.LoadRenderPreset(base_preset)
@@ -2310,7 +2317,7 @@ def run_pipeline(resolve, cards, opts, log):
             if n_skip:
                 log("⏭ 佇列裡已有相同的工作（還沒輸出），沿用 %d 個" % n_skip)
             if n_have:
-                log("⏭ 小檔都已經存在，不重複輸出 %d 個（要換規格重轉：進階輸出設定勾「已有小檔也重新輸出」）" % n_have)
+                log("⏭ 小檔都已經存在，不重複輸出 %d 個（要換規格重轉：進階設定勾「已有小檔也重新輸出」）" % n_have)
             if n_redo:
                 log("🔁 已有小檔也重新輸出：%d 個工作（會覆蓋原本的小檔）" % n_redo)
             nojob = [c["key"] for c in cards if c["key"] not in covered]
@@ -2326,6 +2333,7 @@ def run_pipeline(resolve, cards, opts, log):
                     pass
         pm.SaveProject()
         log("💾 已存檔（新增輸出工作 %d 個）" % len(job_ids))
+        opts["jobs_pending"] = len(job_ids) + n_skip
 
     # 5. 直接輸出 + 改檔名
     if opts.get("start_render") and job_ids:
@@ -3470,9 +3478,10 @@ def main_ui():
                     full_cards += 1
             fresh = bool(cards) and state.get("scan_sig") == scan_sig()
             queued = fresh and state.get("queued") and todo_cards and not aitm["AdvRedo"].Checked
+            need_dst = bool(itm["CkDirs"].Checked or itm["CkJobs"].Checked)
             if not src:
                 step, hint = 1, "① 按「選擇…」選原始素材（大檔）資料夾"
-            elif not dst:
+            elif not dst and need_dst:
                 step, hint = 1, "① 選小檔要放哪裡（要在大檔資料夾外面）"
             elif not cards:
                 step, hint = 2, "② 按「分析素材」，看有哪些卡、幾支影片"
@@ -3489,7 +3498,7 @@ def main_ui():
             itm["Steps"].Text = "　›　".join(("✓ " + t) if i + 1 < step else ("【%s】" % t if i + 1 == step else t)
                                             for i, t in enumerate(STEPS))
             itm["BtnScan"].Enabled = bool(src)
-            itm["BtnRun"].Enabled = bool(src and dst and cards)
+            itm["BtnRun"].Enabled = bool(src and (dst or not need_dst))
             if step < 3:
                 itm["RunSum"].Text = "按「分析素材」之後，這裡會寫出這次要做什麼。"
                 return
@@ -3508,8 +3517,11 @@ def main_ui():
                 text = "這次會做：%d 張卡、%d 支" % (todo_cards, todo_clips)
                 if full_cards:
                     text += "（%d 張卡已做好，跳過）" % full_cards
-                text += " → %s、%s，放到 %s。" % (itm["Fmt"].CurrentText, itm["Res"].CurrentText,
-                                                os.path.basename(dst.rstrip("/")) or dst)
+                if dst:
+                    text += " → %s、%s，放到 %s。" % (itm["Fmt"].CurrentText, itm["Res"].CurrentText,
+                                                    os.path.basename(dst.rstrip("/")) or dst)
+                else:
+                    text += "（這次不輸出小檔）。"
             acts = [t for k, t in (("CkDirs", "建小檔資料夾"), ("CkImport", "匯入大檔"),
                                    ("CkTl", "每張卡建 timeline"), ("CkJobs", "排進 Deliver 輸出佇列"))
                     if itm[k].Checked]
@@ -3682,7 +3694,7 @@ def main_ui():
             nitm["NmPlan"].PlainText = "先在主視窗選好大檔資料夾和小檔資料夾，按「分析素材」。"
             return None
         if state.get("scan_sig") != scan_sig():   # 1.26：分析之後改過大檔資料夾或日期範圍
-            nitm["NmPlan"].PlainText = "主視窗的大檔資料夾或日期範圍改過了，請先在主視窗按「分析素材」，再回來整理。"
+            nitm["NmPlan"].PlainText = "主視窗的大檔資料夾或「要做哪幾天」改過了，請先在主視窗按「分析素材」，再回來整理。"
             return None
         dst = norm_path(itm["Dst"].Text)
         if not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
@@ -3691,7 +3703,7 @@ def main_ui():
         conf = proxy_conflicts(state["cards"])
         if conf:
             nitm["NmPlan"].PlainText = "\n".join(
-                ["照現在的規則，有 %d 個檔案會同名互相覆蓋，所以不能整理。請調整規則或打開「卡號層」：" % len(conf)]
+                ["照現在的規則，有 %d 個檔案會同名互相覆蓋，所以不能整理。請調整規則，或在主視窗「看預覽／變更分層…」打開「卡號層」：" % len(conf)]
                 + ["　" + b for b in conf[:40]])
             return None
         merged = naming_merges(state["cards"])
@@ -3975,7 +3987,7 @@ def main_ui():
         if state["cards"] and state.get("scan_sig") == scan_sig():
             return True
         if state["cards"]:
-            log("↻ 大檔資料夾或日期範圍改過，先重新分析")
+            log("↻ 大檔資料夾或「要做哪幾天」改過，先重新分析")
         state["cards"], state["scan_sig"] = [], None   # 舊清單不能再用
         on_scan(ev)
         return bool(state["cards"]) and state.get("scan_sig") == scan_sig()
@@ -4014,7 +4026,7 @@ def main_ui():
         if cams:
             log("　機器：" + "、".join("%s（%d 張卡）" % kv for kv in sorted(cams.items())))
         if itm["DateMode"].CurrentText != "全部日期":
-            log("　※ 目前只讀「%s」，要讀全部請把日期範圍改成「全部日期」" % itm["DateMode"].CurrentText)
+            log("　※ 目前只讀「%s」，要讀全部請把「要做哪幾天」改成「全部日期」" % itm["DateMode"].CurrentText)
         missing_report(state["cards"], log)
         if state.get("stale"):
             log("　⚠️ " + state["stale"])
@@ -4074,6 +4086,7 @@ def main_ui():
         fill_lut_combo(itm["LutSearch"].Text)
 
     def on_run(ev):
+        state["queued"] = False
         if not ensure_scanned(ev):
             return
         dst = norm_path(itm["Dst"].Text)
@@ -4130,10 +4143,11 @@ def main_ui():
         issues = []
         try:
             issues = run_pipeline(resolve, state["cards"], opts, log) or []
-            state["queued"] = bool(opts.get("add_jobs") and not opts.get("start_render"))
+            state["queued"] = bool(opts.get("add_jobs") and not opts.get("start_render") and not opts.get("blocked") and opts.get("jobs_pending", 0) > 0)
         except Exception as e:
             import traceback
             log("❌ 錯誤：%s\n%s" % (e, traceback.format_exc()))
+            opts["blocked"] = True
             issues = ["執行到一半出錯，後面的步驟沒有做：%s" % e]
         if issues:
             show_warn("執行後有 %d 件事要注意" % len(issues), issues)
@@ -4145,11 +4159,13 @@ def main_ui():
             c["done"] = count_done(c)
         mark_imported(state["cards"], project_media_paths(resolve))
         refresh_tree()
-        if issues:
+        if opts.get("blocked"):
+            log("❌ 沒有做完：原因寫在上面（也已跳出視窗），處理好再按一次「開始做小檔」")
+        elif issues:
             log("⚠️ 做完了，但有 %d 件事要注意（已跳出視窗）" % len(issues))
         else:
             log("✅ 做完了" + ("　排了輸出工作的話，請到 Deliver 頁確認佇列，按「Render All」開始輸出"
-                            if (itm["CkJobs"].Checked and not itm["CkStart"].Checked) else ""))
+                            if state["queued"] else ""))
 
     def guard_source(what):
         """小檔資料夾和大檔資料夾重疊時，不做任何會改檔名的事。擋下時回傳 True。"""

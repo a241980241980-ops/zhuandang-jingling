@@ -1,18 +1,16 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.27",
+  "version": "1.28",
   "released": "2026-12-11",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "ca54413f67eb0ef6e97a5cde764cbcaa36d914a9a7cbf7aa7af58ffa94ffb1ce",
-  "size": 219116,
+  "sha256": "93b3c4b2d167752abe8567804326e4ae2e5c80c2fd14236a7875d7e58a5fff19",
+  "size": 220101,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
-    "新手版介面：照 ①選資料夾 → ②確認素材 → ③小檔規格 → ④開始做小檔 由上往下做",
-    "最上面會一直寫「下一步」要做什麼；還不能按的按鈕會變灰",
-    "按之前先寫出這次會做幾張卡、幾支、放到哪裡；清單直接顯示每張卡小檔做好了沒",
-    "分層設定移到「看預覽／變更分層…」，要做哪些步驟移到「進階設定」",
-    "按鈕改名：執行→開始做小檔、分析→分析素材、常見問題→遇到問題；說明書重拍",
-    "修正：佇列裡的舊工作沒涵蓋好小檔時，記錄區說明寫錯"
+    "修正：按「開始做小檔」被擋下（例如 Resolve 正在輸出）時，不會再顯示「已經排好，到 Deliver 按 Render All」",
+    "只匯入或只建 timeline 時（進階設定取消建資料夾和排輸出），不用選小檔位置也能按「開始做小檔」",
+    "還沒按「分析素材」也能直接按「開始做小檔」，會自動先分析",
+    "訊息裡的舊名稱改成現在畫面上的叫法"
   ]
 }
