@@ -129,7 +129,7 @@ FAQ_HTML = _H + """
 <tr><td>按「開始做小檔」說 Resolve 正在輸出</td><td>等 Deliver 輸出完（或按停止）再按「開始做小檔」，避免改到正在輸出的工作</td></tr>
 <tr><td>改了大檔資料夾或日期，記錄區說「先重新分析」</td><td>正常：會先照新的大檔資料夾重新分析，再執行</td></tr>
 <tr><td>只有照片的資料夾（合照、photo）</td><td>不算問題，會略過</td></tr>
-<tr><td>想知道有沒有新版</td><td>開啟時會自動檢查（12 小時一次）；也可以在「使用說明」視窗按「檢查更新」</td></tr>
+<tr><td>想知道有沒有新版</td><td>開啟時會自動檢查（12 小時一次）；也可以隨時按主視窗下面的「檢查更新」</td></tr>
 <tr><td>小檔資料夾在大檔資料夾裡面，被擋下</td><td>1.25 起小檔資料夾要放在大檔資料夾外面：在 Finder 把它搬到大檔資料夾旁邊，再重新選「小檔要放哪裡」</td></tr>
 <tr><td>只有幾支小檔不見或壞掉</td><td>再按「開始做小檔」，只補缺的那幾支，好的小檔不會被覆蓋</td></tr>
 <tr><td>輸出佇列裡的舊工作不見了</td><td>重新排好工作後，同一條 timeline、同一個資料夾裡被取代、還沒輸出的舊工作會刪掉，記錄區有寫</td></tr>
@@ -3293,6 +3293,8 @@ def main_ui():
                 ui.Button({"ID": "BtnName", "Text": "改名／整理…", "Weight": 0,
                            "ToolTip": "改小檔資料夾和 timeline 的名稱，或把已建好的小檔搬到新位置"}),
                 ui.Label({"Text": "", "Weight": 1}),
+                ui.Button({"ID": "BtnUpd", "Text": "檢查更新", "Weight": 0,
+                           "ToolTip": "看有沒有新版；有的話會列出改了什麼，按「更新」就好"}),
                 ui.Button({"ID": "BtnHelp", "Text": "使用說明", "Weight": 0,
                            "ToolTip": "打開圖文說明書"}),
                 ui.Button({"ID": "BtnFaq", "Text": "遇到問題", "Weight": 0,
@@ -3502,6 +3504,15 @@ def main_ui():
         st, info = run_update_check(force=True)
         hitm["HelpInfo"].Text = {"latest": "已是最新版 %s" % VERSION, "new": "有新版 %s" % (info or {}).get("version", ""),
                                  "offline": "連不到更新伺服器，請確認網路"}.get(st, "")
+
+    def on_upd(ev):
+        """1.33：主視窗的「檢查更新」。有新版就跳更新視窗；沒有就在記錄區說清楚。"""
+        log("🔄 檢查更新中…")
+        st, info = run_update_check(force=True)
+        if st == "latest":
+            log("✅ 已是最新版 %s，不用更新" % VERSION)
+        elif st == "offline":
+            log("⚠️ 連不到更新伺服器，請確認網路後再按一次「檢查更新」")
 
     def open_manual():
         """用預設瀏覽器打開圖文說明書；回傳是否成功。"""
@@ -4535,6 +4546,7 @@ def main_ui():
     win.On.BtnFix.Clicked = on_fix
     win.On.BtnCheck.Clicked = on_check
     win.On.BtnClose.Clicked = on_close
+    win.On.BtnUpd.Clicked = on_upd
     win.On.BtnHelp.Clicked = on_help
     win.On.BtnFaq.Clicked = on_faq
     help_win.On.BtnHelpManual.Clicked = on_help_manual
@@ -4605,7 +4617,7 @@ def main_ui():
                       "help": on_help, "faq": on_faq, "help_win": help_win, "hitm": hitm, "show_help": show_help,
                       "upd_check": run_update_check, "upd_go": on_upd_go, "upd_later": on_upd_later,
                       "upd_skip": on_upd_skip, "help_upd": on_help_upd, "upd_win": upd_win, "uitm": uitm, "guide": update_guide,
-                      "lut_all": on_lut_all, "lut_sel": on_lut_sel, "lut_clear": on_lut_clear, "set_lut": set_lut}
+                      "upd": on_upd, "lut_all": on_lut_all, "lut_sel": on_lut_sel, "lut_clear": on_lut_clear, "set_lut": set_lut}
         return win, itm, disp, state
     win.Show()
     try:
