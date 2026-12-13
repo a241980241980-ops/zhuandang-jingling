@@ -14,7 +14,7 @@ Sigma Color Grading
 
 不移動、不改名、不刪除任何大檔。每批處理完自動存專案。
 安裝：放到 ~/Library/Application Support/Blackmagic Design/DaVinci Resolve/Fusion/Scripts/Utility/
-自動更新：開啟時檢查 GitHub 公開專案 zhuandang-jingling 的 latest.json（12 小時最多一次），問過才更新
+自動更新：開啟時檢查 GitHub 公開專案 zhuandang-jingling 的 latest.json（每次打開都查），問過才更新
 """
 
 import hashlib
@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.33"
+VERSION = "1.34"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -84,7 +84,7 @@ INSTALL_PATH = os.path.expanduser(
 # 自動更新：版本資訊放在 GitHub 公開專案，不用登入就能讀
 UPDATE_URL = os.environ.get("PF_UPDATE_URL") or \
     "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/latest.json"
-UPDATE_EVERY = 12 * 3600          # 開啟時最多 12 小時檢查一次
+UPDATE_EVERY = 0                  # 1.34：每次打開都檢查（以前 12 小時一次）
 UPDATE_BACKUP_DIR = os.path.expanduser("~/Library/Application Support/SigmaProxyFolders/舊版備份")
 
 # 「使用說明」「常見問題」視窗的內容（說明書沒裝到時也看得到）
@@ -129,7 +129,7 @@ FAQ_HTML = _H + """
 <tr><td>按「開始做小檔」說 Resolve 正在輸出</td><td>等 Deliver 輸出完（或按停止）再按「開始做小檔」，避免改到正在輸出的工作</td></tr>
 <tr><td>改了大檔資料夾或日期，記錄區說「先重新分析」</td><td>正常：會先照新的大檔資料夾重新分析，再執行</td></tr>
 <tr><td>只有照片的資料夾（合照、photo）</td><td>不算問題，會略過</td></tr>
-<tr><td>想知道有沒有新版</td><td>開啟時會自動檢查（12 小時一次）；也可以隨時按主視窗下面的「檢查更新」</td></tr>
+<tr><td>想知道有沒有新版</td><td>每次打開都會自動檢查；也可以隨時按主視窗下面的「檢查更新」</td></tr>
 <tr><td>小檔資料夾在大檔資料夾裡面，被擋下</td><td>1.25 起小檔資料夾要放在大檔資料夾外面：在 Finder 把它搬到大檔資料夾旁邊，再重新選「小檔要放哪裡」</td></tr>
 <tr><td>只有幾支小檔不見或壞掉</td><td>再按「開始做小檔」，只補缺的那幾支，好的小檔不會被覆蓋</td></tr>
 <tr><td>輸出佇列裡的舊工作不見了</td><td>重新排好工作後，同一條 timeline、同一個資料夾裡被取代、還沒輸出的舊工作會刪掉，記錄區有寫</td></tr>
@@ -346,7 +346,7 @@ def fetch_url(url, timeout=4):
 def check_update(settings, force=False, now=None):
     """查有沒有新版。回傳 (狀態, 資訊)：
     狀態＝"new"（有新版，資訊是 latest.json）、"latest"（已是最新）、"skip"（這版使用者選了略過）、
-          "wait"（12 小時內查過）、"offline"（讀不到或內容不對）。force＝手動檢查，不管間隔與略過。"""
+          "wait"（間隔內查過；1.34 起間隔是 0，不會出現）、"offline"（讀不到或內容不對）。force＝手動檢查，不管間隔與略過。"""
     now = time.time() if now is None else now
     if not force and now - float(settings.get("upd_last") or 0) < UPDATE_EVERY:
         return "wait", None
@@ -4617,7 +4617,7 @@ def main_ui():
         return win, itm, disp, state
     win.Show()
     try:
-        run_update_check()      # 12 小時內查過就跳過；沒網路不會卡住（最多等幾秒）
+        run_update_check()      # 1.34：每次打開都查；沒網路不會卡住（最多等幾秒）
     except Exception as e:
         print("（檢查更新時出錯：%s）" % e)
     disp.RunLoop()

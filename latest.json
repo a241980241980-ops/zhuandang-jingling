@@ -1,17 +1,15 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.33",
+  "version": "1.34",
   "released": "2026-12-13",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "04bee28ae9cb72ae78717f5c3465fdfad549ecbafd2c9b06dc8dc1ed7f169d09",
-  "size": 237742,
+  "sha256": "0f02d3d75608a19ad066db983a85f54905bf3ad2d262ee5ea6bf4620fb6b8bf2",
+  "size": 237775,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
-    "小檔資料夾固定跟大檔一樣分（日期 › 機器 › 卡號），拿掉分層勾選，不會再選錯",
-    "之前放在別的位置的小檔：按一次「開始做小檔」就建好資料夾、搬進去，接著做小檔",
-    "套 LUT 時可以直接預覽：按「套用到選取的卡」或「全部套用」，Resolve 調色頁會顯示那張卡第一支套好 LUT 的樣子",
-    "主視窗下面多一個「檢查更新」按鈕，隨時可以手動更新",
-    "大檔一律不動；搬小檔遇到同名不覆蓋"
+    "每次打開轉檔小精靈都會檢查有沒有新版（以前 12 小時才查一次）",
+    "（1.33）小檔資料夾固定跟大檔一樣分、舊位置小檔按一次就搬好、套 LUT 可預覽、主視窗「檢查更新」按鈕",
+    "大檔一律不動"
   ]
 }
