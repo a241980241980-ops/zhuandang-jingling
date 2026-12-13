@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.29"
+VERSION = "1.30"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -1227,6 +1227,20 @@ _ALL_LAYOUTS = tuple(
     for d in (True, False) for m in (True, False) for mg in ((False, True) if m else (False,)) for k in (True, False))
 
 
+def layout_not_default(lay):
+    """1.30 防呆：小檔分層和預設（日期 › 機器 › 卡號，各自一層）不同的地方，回傳說明文字。"""
+    out = []
+    if not lay["date"].get("on"):
+        out.append("沒有分日期")
+    if not lay["cam"].get("on"):
+        out.append("沒有分機器")
+    elif lay["cam"].get("merge"):
+        out.append("機器合成一層")
+    if not lay["card"].get("on"):
+        out.append("沒有分卡號")
+    return out
+
+
 def plan_reorg(cards, dst, src="", placed=None):
     """已建好的小檔資料夾，照目前的改名／分層設定該搬到哪裡。只規劃，不動任何檔案。
     舊位置怎麼找：先看上次記下的位置，再看「不套改名規則」時的位置（1.19 以前建的都在那裡）。
@@ -1489,7 +1503,16 @@ def apply_reorg(moves, dst, log):
     removed, kept = prune_empty_dirs(old_dirs, dst_real)
     if removed:
         log("🧹 搬空的舊資料夾已移除 %d 個" % len(removed))
+    news = {_pkey(os.path.normpath(m["new"])) for m in moves}
     for d, n in kept:
+        # 1.30：平鋪改回分層時，新資料夾就建在舊資料夾裡面（例：20260402 → 20260402/Acam/A001），那不算「其他檔案」
+        try:
+            n = sum(1 for x in os.listdir(d) if x != ".DS_Store" and not any(
+                k == _pkey(os.path.join(d, x)) or k.startswith(_pkey(os.path.join(d, x)) + "/") for k in news))
+        except OSError:
+            pass
+        if not n:
+            continue
         issues.append("舊資料夾 %s 還有 %d 個其他檔案（不是這次分析到的大檔的小檔），保留沒動" % (os.path.relpath(d, dst), n))
     log("✅ 整理完成：搬了 %d 個小檔%s" % (n_moved, "，有 %d 件事要注意" % len(issues) if issues else ""))
     return n_moved, issues, failed
@@ -3496,6 +3519,8 @@ def main_ui():
                 step, hint = 2, "② 按「分析素材」，看有哪些卡、幾支影片"
             elif state.get("scan_sig") != scan_sig():
                 step, hint = 2, "② 大檔資料夾或日期改過了，按「分析素材」重新分析（直接按「開始做小檔」也會先重新分析）"
+            elif state.get("stale"):
+                step, hint = 3, "③ 有小檔放在舊的位置（分層和當時不同）：按「開始做小檔」，會先列出要搬的小檔，再按一次就搬好並繼續"
             elif queued:
                 step, hint = 4, ("④ 輸出工作已經排好：到 Deliver 頁確認佇列，按「Render All」開始輸出"
                                  "（輸出完回來按「分析素材」，清單會更新）")
@@ -3560,6 +3585,9 @@ def main_ui():
         merged = naming_merges(state["cards"])
         if merged:
             msgs.append("改名後有 %d 個資料夾會混進不同卡的小檔，執行和整理都會擋下（例：%s）" % (len(merged), merged[0]))
+        odd = layout_not_default(LAYOUT)
+        if odd:
+            msgs.append("小檔分層不是預設（%s），按右邊「恢復預設」可改回" % "、".join(odd))
         if state.get("stale"):
             msgs.append(state["stale"])
         itm["LyWarn"].Text = ("⚠️ " + "｜".join(msgs)) if msgs else ""
@@ -3577,7 +3605,7 @@ def main_ui():
             log("（檢查舊位置時出錯：%s）" % e)
             return []
         if moves:
-            state["stale"] = "有 %d 張卡的小檔還在舊位置（共 %d 個），請按「改名／整理…」→「開始整理」" % (
+            state["stale"] = "有 %d 張卡的小檔放在舊位置（共 %d 個），按「開始做小檔」會先把它們搬好" % (
                 len(moves), sum(len(m["files"]) for m in moves))
         return moves
 
@@ -3597,6 +3625,8 @@ def main_ui():
         read_layout_ui()
         layout_summary()
         state["plan_sig"] = None
+        state["layout_ok"] = None
+        state["quick_sig"] = None
         if state["cards"]:
             set_proxy_root(state["cards"], norm_path(itm["Dst"].Text))
             check_stale()
@@ -4119,15 +4149,42 @@ def main_ui():
                 + ["　" + k for k in inside[:40]])
             return
         stale = check_stale() if uses_dirs else []
-        if stale:   # 小檔還在舊位置就執行，會在新位置重轉一份
-            lines = ["這些卡已經有小檔，但放在舊的位置（和現在的改名／分層設定不同）："]
-            lines += ["　%s：%d 個，在 %s" % (m["card"]["key"], len(m["files"]),
-                                           "、".join(os.path.relpath(d, dst) for d in m["from"])) for m in stale[:40]]
-            lines += ["", "請按「改名／整理…」→「開始整理」把它們搬到新位置，再按「開始做小檔」。",
-                      "（不想搬的話：把改名規則和分層改回原本的樣子。）"]
-            log("❌ 還沒執行：" + state["stale"])
-            show_warn("還沒執行：" + state["stale"], lines)
-            refresh_tree()
+        if stale:   # 小檔還在舊位置就執行，會在新位置重轉一份。1.30：同一個按鈕先列清單、再按一次就搬好並繼續
+            sig = plan_sig(stale)
+            if state.get("quick_sig") != sig:
+                state["quick_sig"] = sig
+                n = sum(len(m["files"]) for m in stale)
+                log("⚠️ 還沒執行：" + state["stale"] + "。確認清單後再按一次「開始做小檔」")
+                show_warn("有 %d 個小檔放在舊位置：再按一次「開始做小檔」會先搬好再繼續" % n,
+                          reorg_report(stale, [], dst) + ["", "只搬小檔、遇到同名不覆蓋，大檔完全不動。",
+                                                         "不想搬的話：把分層改回原本的樣子。"])
+                refresh_tree()
+                return
+            state["quick_sig"] = None
+            state["plan_sig"] = sig          # 清單已確認：交給整理流程直接搬
+            try:
+                warn_win.Hide()
+            except Exception:
+                pass
+            on_nm_move(ev)
+            if check_stale():
+                log("❌ 還有小檔沒搬好（見跳出的視窗），這次先不做小檔")
+                refresh_tree()
+                return
+            log("✅ 小檔都搬到正確位置了，接著做小檔")
+        # 1.30 防呆：小檔分層不是預設（日期 › 機器 › 卡號）時先擋一次，講清楚會怎麼放，確定了再按一次
+        odd = layout_not_default(LAYOUT) if (uses_dirs and dst) else []
+        sig = repr((odd, _pkey(dst or "")))
+        if odd and state.get("layout_ok") != sig:
+            state["layout_ok"] = sig
+            ex = [os.path.relpath(c["proxy_dir"], dst) for c in state["cards"][:3] if c.get("proxy_dir")]
+            lines = ["小檔資料夾的分層不是預設：" + "、".join(odd) + "。",
+                     "這樣做出來的小檔會放在：" + ("、".join(ex) if ex else "（小檔資料夾）") + (" …" if len(state["cards"]) > 3 else ""),
+                     "", "平常請用預設（日期 › 機器 › 卡號，每台機器、每張卡各一個資料夾）：",
+                     "　按「看預覽／變更分層…」→ 右邊「恢復預設」→「完成」。",
+                     "", "如果確定要這樣放，再按一次「開始做小檔」就會照這個分層做。"]
+            log("⚠️ 還沒執行：小檔分層不是預設（%s），確定要這樣做請再按一次「開始做小檔」" % "、".join(odd))
+            show_warn("請確認：小檔分層不是預設", lines)
             return
         res_text = itm["Res"].CurrentText
         res = dict(RESOLUTIONS).get(res_text, 0)
