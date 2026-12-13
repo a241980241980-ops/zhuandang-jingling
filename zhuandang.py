@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.32"
+VERSION = "1.33"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -93,7 +93,7 @@ GUIDE_HTML = _H + """
 <h2>四步做完小檔</h2>
 <p><span class="n">①</span> 選資料夾：「原始素材（大檔）」選攝影機原檔的資料夾（選專案資料夾也可以，會自動找 01_Source_Video）；「小檔要放哪裡」選小檔的位置，要在大檔資料夾外面。</p>
 <p><span class="n">②</span> 按「分析素材」：列出每張卡和影片支數，有問題會跳出「請注意」視窗。</p>
-<p><span class="n">③</span> 確認：清單的「小檔進度」看哪些卡做過了；要加 LUT 就點選卡再套用。格式平常用 ProRes 422 Proxy、畫面大小 1920×1080。分層一般不用改，想看會怎麼分就按「看預覽／變更分層…」。</p>
+<p><span class="n">③</span> 確認：清單的「小檔進度」看哪些卡做過了；要加 LUT 就點選卡再套用，套用時 Resolve 調色頁會直接顯示那張卡第一支的樣子。格式平常用 ProRes 422 Proxy、畫面大小 1920×1080。分層一般不用改，想看會怎麼分就按「看預覽／變更分層…」。</p>
 <p><span class="n">④</span> 按「開始做小檔」：建資料夾、匯入、建 timeline、排進 Deliver 輸出佇列，再由你到 Deliver 按輸出。勾「排好後直接開始輸出」就一次做完。</p>
 <h2>做完之後</h2>
 <p>紀錄區最後一行會核對支數，例：「大檔 20 支｜Media Pool 裡 20 支｜timeline 上 20 支」，數字對得上就是沒漏。</p>
@@ -1785,6 +1785,73 @@ def apply_lut(items, lut, log):
     return n_ok
 
 
+LUT_PREVIEW = "_LUT預覽"   # 1.33：套 LUT 時給 Resolve 主畫面看的暫用 timeline（放在 _Proxy_Check/_LUT預覽）
+
+
+def preview_lut(resolve, card, lut):
+    """1.33：在 Resolve 調色頁顯示這張卡第一支套上 LUT 的樣子。回傳 (成功?, 說明)。
+    只會：把那一支匯入它自己的卡號 bin（之後做小檔本來就會匯入）、重建工具自己的「_LUT預覽」timeline。大檔不動。"""
+    try:
+        project = resolve.GetProjectManager().GetCurrentProject()
+    except Exception:
+        project = None
+    if not project:
+        return False, "沒有開啟的 Resolve 專案，不能預覽（LUT 還是會在做小檔時套上）"
+    try:
+        if project.IsRenderingInProgress():
+            return False, "Resolve 正在輸出，先不預覽（LUT 還是會在做小檔時套上）"
+    except Exception:
+        pass
+    clips = [p for p in card.get("clips") or [] if os.path.isfile(p)]
+    if not clips:
+        return False, "%s 找不到可以預覽的影片" % card["key"]
+    first = clips[0]
+    mp = project.GetMediaPool()
+    b = bin_for(mp, card["parts"])
+    item = None
+    for it in b.GetClipList() or []:
+        if _pkey(it.GetClipProperty("File Path") or "") == _pkey(first):
+            item = it
+            break
+    if item is None:
+        mp.SetCurrentFolder(b)
+        got = mp.ImportMedia([first]) or []
+        item = got[0] if got else None
+    if item is None:
+        return False, "Resolve 無法匯入 %s，不能預覽" % os.path.basename(first)
+    name = LUT_PREVIEW
+    old = find_timeline(project, name)
+    if old and _in_check_bin(mp, name, LUT_PREVIEW):
+        mp.DeleteTimelines([old])
+    elif old:
+        name = name + "_2"
+        while find_timeline(project, name):
+            name += "_"
+    tl_bin = bin_for_under(mp, get_or_make_bin(mp, mp.GetRootFolder(), CHECK_BIN), [LUT_PREVIEW])
+    mp.SetCurrentFolder(tl_bin)
+    tl = mp.CreateEmptyTimeline(name)
+    if not tl:
+        return False, "建立預覽 timeline 失敗"
+    project.SetCurrentTimeline(tl)
+    got = mp.AppendToTimeline([item]) or []
+    if not got:
+        return False, "預覽 timeline 放不進 %s" % os.path.basename(first)
+    if lut:
+        try:
+            g = got[0].GetNodeGraph()
+            ok = bool(g and g.SetLUT(1, lut))
+        except Exception:
+            ok = False
+        if not ok:
+            return False, "LUT「%s」套不上去（請確認 LUT 檔還在 Resolve 的 LUT 資料夾）" % os.path.basename(lut)
+    try:
+        resolve.OpenPage("color")
+    except Exception:
+        pass
+    return True, "%s 第一支（%s）%s" % (card["key"], os.path.basename(first),
+                                      ("套上「%s」" % os.path.basename(lut)) if lut else "不加 LUT")
+
+
 def run_pipeline(resolve, cards, opts, log):
     """opts: make_dirs, do_import, make_tl, add_jobs, start_render,
              fmt(顯示名稱), res(short target), luts{key: lut or ''}"""
@@ -2848,13 +2915,13 @@ def bin_for_under(mp, base, parts):
     return b
 
 
-def _in_check_bin(mp, tl_name):
-    """這個名稱的 timeline 是不是工具自己建在 _Proxy_Check/_小檔對照 裡的（是才可以刪）。"""
+def _in_check_bin(mp, tl_name, sub_name="_小檔對照"):
+    """這個名稱的 timeline 是不是工具自己建在 _Proxy_Check/_小檔對照（或指定的子 bin）裡的（是才可以刪）。"""
     for fo in mp.GetRootFolder().GetSubFolderList() or []:
         if fo.GetName() != CHECK_BIN:
             continue
         for sub in fo.GetSubFolderList() or []:
-            if sub.GetName() == "_小檔對照":
+            if sub.GetName() == sub_name:
                 for it in sub.GetClipList() or []:
                     try:
                         if it.GetName() == tl_name and (it.GetClipProperty("Type") or "").lower() == "timeline":
@@ -3194,9 +3261,9 @@ def main_ui():
                 ui.Button({"ID": "BtnLutFile", "Text": "瀏覽…", "Weight": 0})),
             row(ui.Label({"Text": "", "Weight": 1}),
                 ui.Button({"ID": "BtnLutSel", "Text": "套用到選取的卡", "Weight": 0,
-                           "ToolTip": "把選好的 LUT 套到選取的卡"}),
+                           "ToolTip": "把選好的 LUT 套到選取的卡，並在 Resolve 調色頁預覽第一支"}),
                 ui.Button({"ID": "BtnLutAll", "Text": "全部套用", "Weight": 0,
-                           "ToolTip": "把選好的 LUT 套到全部的卡"}),
+                           "ToolTip": "把選好的 LUT 套到全部的卡，並在 Resolve 調色頁預覽第一張卡"}),
                 ui.Button({"ID": "BtnLutClear", "Text": "選取的卡不加", "Weight": 0,
                            "ToolTip": "讓選取的卡不加 LUT"})),
             ui.Label({"Text": "③ 小檔規格", "Weight": 0, "StyleSheet": "font-weight: bold; font-size: 14px; color: #e8a33d; padding-top: 6px;"}),
@@ -4187,6 +4254,19 @@ def main_ui():
             if c and camera_key(c[0]):
                 S["cam_lut"][camera_key(c[0])] = lut
         refresh_tree()
+        # 1.33：順便在 Resolve 主畫面預覽第一張卡（不開新視窗）
+        cs = [x for x in state["cards"] if keys and x["key"] == keys[0]]
+        if not cs:
+            return
+        try:
+            ok, msg = preview_lut(resolve, cs[0], lut)
+        except Exception as e:
+            ok, msg = False, "預覽時出錯：%s" % e
+        if ok:
+            log("🎨 預覽：Resolve 調色頁正在顯示 %s%s。看完回到這裡繼續就好（預覽用的 timeline「%s」不會被輸出）" % (
+                msg, "（只預覽第 1 張卡）" if len(keys) > 1 else "", LUT_PREVIEW))
+        else:
+            log("⚠️ 沒有預覽：" + msg)
 
     def sel_keys():
         return [it.Text[0] for it in (tree.SelectedItems() or {}).values()]
@@ -4524,7 +4604,8 @@ def main_ui():
                       "nm_move": on_nm_move, "name_win": name_win, "nitm": nitm, "S": S,
                       "help": on_help, "faq": on_faq, "help_win": help_win, "hitm": hitm, "show_help": show_help,
                       "upd_check": run_update_check, "upd_go": on_upd_go, "upd_later": on_upd_later,
-                      "upd_skip": on_upd_skip, "help_upd": on_help_upd, "upd_win": upd_win, "uitm": uitm, "guide": update_guide}
+                      "upd_skip": on_upd_skip, "help_upd": on_help_upd, "upd_win": upd_win, "uitm": uitm, "guide": update_guide,
+                      "lut_all": on_lut_all, "lut_sel": on_lut_sel, "lut_clear": on_lut_clear, "set_lut": set_lut}
         return win, itm, disp, state
     win.Show()
     try:
