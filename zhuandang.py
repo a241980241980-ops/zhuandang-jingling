@@ -93,7 +93,7 @@ GUIDE_HTML = _H + """
 <h2>四步做完小檔</h2>
 <p><span class="n">①</span> 選資料夾：「原始素材（大檔）」選攝影機原檔的資料夾（選專案資料夾也可以，會自動找 01_Source_Video）；「小檔要放哪裡」選小檔的位置，要在大檔資料夾外面。</p>
 <p><span class="n">②</span> 按「分析素材」：列出每張卡和影片支數，有問題會跳出「請注意」視窗。</p>
-<p><span class="n">③</span> 確認：清單的「小檔進度」看哪些卡做過了；要加 LUT 就點選卡再套用，套用時 Resolve 調色頁會直接顯示那張卡第一支的樣子。格式平常用 ProRes 422 Proxy、畫面大小 1920×1080。分層一般不用改，想看會怎麼分就按「看預覽／變更分層…」。</p>
+<p><span class="n">③</span> 確認：清單的「小檔進度」看哪些卡做過了；要加 LUT 就點選卡再套用，套用時 Resolve 調色頁會直接顯示那張卡第一支的樣子。格式平常用 ProRes 422 Proxy、畫面大小 1920×1080。小檔資料夾固定跟大檔一樣分（日期 › 機器 › 卡號），不用設定；想看會怎麼放就按「看預覽／變更分層…」。</p>
 <p><span class="n">④</span> 按「開始做小檔」：建資料夾、匯入、建 timeline、排進 Deliver 輸出佇列，再由你到 Deliver 按輸出。勾「排好後直接開始輸出」就一次做完。</p>
 <h2>做完之後</h2>
 <p>紀錄區最後一行會核對支數，例：「大檔 20 支｜Media Pool 裡 20 支｜timeline 上 20 支」，數字對得上就是沒漏。</p>
@@ -112,7 +112,7 @@ FAQ_HTML = _H + """
 <tr><td>資料夾讀不到</td><td>確認硬碟還掛著、有讀取權限</td></tr>
 <tr><td>資料夾名稱看起來不是大檔</td><td>名稱有 sound、audio、proxy 的資料夾會略過；是大檔就改名稱，或直接選它</td></tr>
 <tr><td>同一個資料夾有同名的影片</td><td>把其中一支移到別的資料夾</td></tr>
-<tr><td>檔案同名會互相覆蓋</td><td>在「看預覽／變更分層…」打開「卡號層」，或調整改名規則</td></tr>
+<tr><td>檔案同名會互相覆蓋</td><td>調整改名規則（「改名／整理…」）</td></tr>
 <tr><td>改名規則會讓資料夾混進不同卡的小檔</td><td>加一條規則，把其中一個改成別的名稱</td></tr>
 <tr><td>LUT 只套上 x／y 支</td><td>確認 LUT 檔還在 Resolve 的 LUT 資料夾</td></tr>
 <tr><td>有輸出工作沒有完成</td><td>再按一次「開始做小檔」，會重新排</td></tr>
@@ -1891,7 +1891,7 @@ def run_pipeline(resolve, cards, opts, log):
     if opts.get("make_dirs") or opts.get("add_jobs"):
         bad = proxy_conflicts(cards)
         if bad:
-            log("❌ 小檔資料夾分層會讓 %d 個檔案同名互相覆蓋，請在「看預覽／變更分層…」打開「卡號層」，或調整改名規則：" % len(bad))
+            log("❌ 小檔資料夾分層會讓 %d 個檔案同名互相覆蓋，請到「改名／整理…」調整改名規則：" % len(bad))
             for b in bad[:10]:
                 log("    " + b)
             opts["blocked"] = True
@@ -3198,10 +3198,16 @@ def main_ui():
     disp = bmd_.UIDispatcher(ui)
     S = load_settings()
     S.setdefault("cam_lut", {})
+    # 1.33：小檔分層固定跟大檔一樣（日期 › 機器 › 卡號），不再讀舊設定；舊設定不是預設的話，開啟時說明一次
+    _old_layout_odd = False
     if isinstance(S.get("layout"), dict):
-        for _k in LAYOUT:
-            LAYOUT[_k].update(S["layout"].get(_k, {}))
-            LAYOUT[_k].update({"pat": "{name}", "find": "", "rep": ""})  # 改名功能先拿掉
+        _old = json.loads(json.dumps(DEFAULT_LAYOUT))
+        for _k in _old:
+            _old[_k].update(S["layout"].get(_k, {}))
+        _old_layout_odd = bool(layout_not_default(_old))
+    LAYOUT.clear()
+    LAYOUT.update(json.loads(json.dumps(DEFAULT_LAYOUT)))
+    S["layout"] = LAYOUT
     if isinstance(S.get("tl_layout"), dict):
         for _k in TL_LAYOUT:
             TL_LAYOUT[_k].update(S["tl_layout"].get(_k, {}))
@@ -3315,7 +3321,7 @@ def main_ui():
     layout_win = disp.AddWindow(
         {"ID": "PFLayout", "WindowTitle": "轉檔小精靈｜分層設定與預覽", "Geometry": [160, 100, 900, 560]},
         ui.VGroup({"Spacing": 6}, [
-            ui.Label({"Text": "決定 Media Pool 裡 timeline 怎麼分、硬碟上小檔資料夾怎麼分。一般不用改，維持預設即可。", "Weight": 0}),
+            ui.Label({"Text": "左邊決定 Media Pool 裡 timeline 怎麼分（一般不用改）；右邊是小檔在硬碟上會怎麼放（固定跟大檔一樣）。", "Weight": 0}),
             ui.HGroup({"Weight": 1, "Spacing": 14}, [
                 # 左：Timeline（Media Pool）
                 ui.VGroup({"Weight": 1, "Spacing": 4}, [
@@ -3335,19 +3341,9 @@ def main_ui():
                 ]),
                 # 右：小檔資料夾（硬碟）
                 ui.VGroup({"Weight": 1, "Spacing": 4}, [
-                    ui.Label({"Text": "小檔資料夾分層（硬碟）", "Weight": 0}),
-                    ui.HGroup({"Weight": 1, "Spacing": 8}, [
-                        ui.VGroup({"Weight": 0, "Spacing": 4}, [
-                            ui.CheckBox({"ID": "LyDateOn", "Text": "日期層", "Weight": 0}),
-                            ui.CheckBox({"ID": "LyCamOn", "Text": "機器層", "Weight": 0}),
-                            ui.CheckBox({"ID": "LyCamMerge", "Text": "機器多層合成一層", "Weight": 0}),
-                            ui.CheckBox({"ID": "LyCardOn", "Text": "卡號層", "Weight": 0}),
-                            ui.Button({"ID": "BtnLyReset", "Text": "恢復預設", "Weight": 0}),
-                            ui.Label({"Text": "", "Weight": 1}),
-                        ]),
-                        ui.TextEdit({"ID": "LyTree", "ReadOnly": True, "Weight": 1,
-                                     "MinimumSize": [0, 160], "Text": "先按「分析素材」"}),
-                    ]),
+                    ui.Label({"Text": "小檔資料夾（硬碟）：固定跟大檔一樣，日期 › 機器 › 卡號，不用設定", "Weight": 0}),
+                    ui.TextEdit({"ID": "LyTree", "ReadOnly": True, "Weight": 1,
+                                 "MinimumSize": [0, 160], "Text": "先按「分析素材」"}),
                 ]),
             ]),
             arow(ui.Label({"Text": "", "Weight": 1}), ui.Button({"ID": "BtnLayoutOK", "Text": "完成", "Weight": 0})),
@@ -3606,17 +3602,14 @@ def main_ui():
 
     def load_layout_ui():
         for k, n in LY:
-            itm["Ly%sOn" % n].Checked = bool(LAYOUT[k]["on"])
             itm["Tl%sOn" % n].Checked = bool(TL_LAYOUT[k]["on"])
-        itm["LyCamMerge"].Checked = bool(LAYOUT["cam"].get("merge"))
         itm["TlCamMerge"].Checked = bool(TL_LAYOUT["cam"].get("merge"))
 
     def read_layout_ui():
+        LAYOUT.clear()   # 1.33：小檔分層固定跟大檔一樣
+        LAYOUT.update(json.loads(json.dumps(DEFAULT_LAYOUT)))
         for k, n in LY:
-            # 改名功能先拿掉：每層一律用原名
-            LAYOUT[k].update({"on": bool(itm["Ly%sOn" % n].Checked), "pat": "{name}", "find": "", "rep": ""})
             TL_LAYOUT[k]["on"] = bool(itm["Tl%sOn" % n].Checked)
-        LAYOUT["cam"]["merge"] = bool(itm["LyCamMerge"].Checked)
         TL_LAYOUT["cam"]["merge"] = bool(itm["TlCamMerge"].Checked)
         S["layout"] = LAYOUT
         S["tl_layout"] = TL_LAYOUT
@@ -3776,7 +3769,7 @@ def main_ui():
             if lay["card"].get("on"):
                 parts.append("卡號")
             return " › ".join(parts) if parts else "不分層"
-        itm["LayoutSum"].Text = "Timeline：%s　｜　小檔資料夾：%s" % (_fmt(TL_LAYOUT), _fmt(LAYOUT))
+        itm["LayoutSum"].Text = "Timeline：%s　｜　小檔資料夾：跟大檔一樣（%s）" % (_fmt(TL_LAYOUT), _fmt(LAYOUT))
 
     def on_layout(ev):
         read_layout_ui()
@@ -3900,7 +3893,7 @@ def main_ui():
         conf = proxy_conflicts(state["cards"])
         if conf:
             nitm["NmPlan"].PlainText = "\n".join(
-                ["照現在的規則，有 %d 個檔案會同名互相覆蓋，所以不能整理。請調整規則，或在主視窗「看預覽／變更分層…」打開「卡號層」：" % len(conf)]
+                ["照現在的規則，有 %d 個檔案會同名互相覆蓋，所以不能整理。請調整規則：" % len(conf)]
                 + ["　" + b for b in conf[:40]])
             return None
         merged = naming_merges(state["cards"])
@@ -4374,16 +4367,20 @@ def main_ui():
                 show_warn("還沒執行：舊位置的小檔現在不能自動搬", why + ["", "改法：把分層改回原本的樣子，或照上面的說明調整後再按「開始做小檔」。"])
                 refresh_tree()
                 return
-            if state.get("quick_sig") != sig:
+            n = sum(len(m["files"]) for m in stale)
+            if (naming_active(NAMING) or state.get("nm_open")) and state.get("quick_sig") != sig:
+                # 用了改名規則：搬到新名稱前先列清單，再按一次才搬
                 state["quick_sig"] = sig
-                n = sum(len(m["files"]) for m in stale)
                 log("⚠️ 還沒執行：" + state["stale"] + "。確認清單後再按一次「開始做小檔」")
                 show_warn("有 %d 個小檔放在舊位置：再按一次「開始做小檔」會先搬到現在設定的位置再繼續" % n,
                           reorg_report(stale, [], dst) + ["", "只搬小檔、遇到同名不覆蓋，大檔完全不動。",
-                                                         "不想搬的話：把分層改回原本的樣子。"])
+                                                         "不想搬的話：到「改名／整理…」把規則改回來。"])
                 refresh_tree()
                 return
+            # 1.33：分層固定跟大檔一樣，搬的方向一定是對的：按一次就建好資料夾、把小檔搬進去，再繼續做小檔
             state["quick_sig"] = None
+            if not naming_active(NAMING):
+                log("📦 有 %d 個小檔放在別的位置：先建好資料夾（日期 › 機器 › 卡號）並搬進去，大檔不動、同名不覆蓋" % n)
             state["plan_sig"] = sig          # 清單已確認：交給整理流程直接搬
             try:
                 warn_win.Hide()
@@ -4573,10 +4570,6 @@ def main_ui():
     win.On.BtnLayout.Clicked = on_layout_open
     layout_win.On.BtnLayoutOK.Clicked = on_layout_close
     layout_win.On.PFLayout.Close = on_layout_close
-    for _k, _n in LY:
-        setattr(getattr(layout_win.On, "Ly%sOn" % _n), "Clicked", on_layout)
-    layout_win.On.LyCamMerge.Clicked = on_layout
-    layout_win.On.BtnLyReset.Clicked = on_layout_reset
     win.On.Tree.ItemClicked = lambda ev: update_preview()
     win.On.Tree.ItemSelectionChanged = lambda ev: update_preview()
     win.On.Dst.TextChanged = lambda ev: update_preview()
@@ -4605,6 +4598,9 @@ def main_ui():
     log("照上面 ①→④ 做：選資料夾 → 分析素材 → 確認規格 → 開始做小檔")
     log("（資料夾也可以直接貼上路徑，或從 Finder 拖進欄位）")
     log("第一次用？按「使用說明」看圖文說明；看到警示按「遇到問題」")
+    if _old_layout_odd:
+        log("ℹ️ 小檔資料夾現在固定跟大檔一樣分（日期 › 機器 › 卡號）。之前放在別的位置的小檔，按「開始做小檔」時會自動建好資料夾並搬進去")
+        save_settings(S)
     if os.environ.get("PF_UI_SELFTEST"):
         state["h"] = {"scan": on_scan, "layout": on_layout, "reset": on_layout_reset, "tl_reset": on_tl_reset,
                       "layout_open": on_layout_open, "layout_close": on_layout_close, "layout_win": layout_win,

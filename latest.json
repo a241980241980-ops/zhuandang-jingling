@@ -3,15 +3,15 @@
   "version": "1.33",
   "released": "2026-12-13",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "5f40ed9ecfdbb6a6da907e507e13286f1c0177c8c5d3fb3aed4b087816cbcb1f",
-  "size": 237831,
+  "sha256": "04bee28ae9cb72ae78717f5c3465fdfad549ecbafd2c9b06dc8dc1ed7f169d09",
+  "size": 237742,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
+    "小檔資料夾固定跟大檔一樣分（日期 › 機器 › 卡號），拿掉分層勾選，不會再選錯",
+    "之前放在別的位置的小檔：按一次「開始做小檔」就建好資料夾、搬進去，接著做小檔",
     "套 LUT 時可以直接預覽：按「套用到選取的卡」或「全部套用」，Resolve 調色頁會顯示那張卡第一支套好 LUT 的樣子",
-    "預覽用的 timeline「_LUT預覽」放在 _Proxy_Check 裡，不會被輸出；Resolve 正在輸出時不預覽",
     "主視窗下面多一個「檢查更新」按鈕，隨時可以手動更新",
-    "（1.32）只做某幾天時不會搬錯別天的小檔、MXF 大檔也找得到舊小檔、輸出中不動",
-    "沒有增加任何視窗或按鈕；大檔一律不動"
+    "大檔一律不動；搬小檔遇到同名不覆蓋"
   ]
 }
