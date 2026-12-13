@@ -1349,7 +1349,7 @@ def plan_reorg(cards, dst, src="", placed=None):
             continue
         keys = {_stem_key(p) for p in c["clips"]}
         have_new = idx(new) if os.path.isdir(new) else {}
-        files, froms, n_dup, n_amb, n_block, n_guess = [], [], 0, 0, 0, 0
+        files, froms, n_dup, n_amb, n_block, n_guess, n_nolen = [], [], 0, 0, 0, 0, 0
         amb_with, amb_names = set(), []
         for p in c["clips"]:
             key = _stem_key(p)
@@ -1371,12 +1371,20 @@ def plan_reorg(cards, dst, src="", placed=None):
                     n_amb += 1
                     continue
                 if recorded == GUESS:
+                    if in_new:
+                        break   # 新位置已經有這支小檔：猜的舊位置不用管（也不用提醒）
                     # 1.32：猜的位置只憑檔名不夠（Sony 每張卡都有 C0001）：別張卡現在的位置不能拿，長度也要和大檔一樣
                     if current.get((_pkey(os.path.normpath(d)), key), set()) - {c["key"]}:
                         n_guess += 1
                         continue
                     sf, pf = file_frames(p)[0], file_frames(fp)[0]
-                    if sf is None or pf is None or sf != pf:
+                    if sf is None and pf is not None:
+                        # 大檔是 MXF／BRAW／R3D 等讀不到長度的格式：分析了全部日期時，別天、別張卡都在清單裡，
+                        # 上面「兩張卡都對得上就不搬」「別張卡現在的位置不拿」已經排除同名，可以搬；只分析部分日期就分不出來
+                        if LAST_SCAN.get("dates_filtered"):
+                            n_nolen += 1
+                            continue
+                    elif sf is None or pf is None or sf != pf:
                         n_guess += 1
                         continue
                 if in_new:
@@ -1403,6 +1411,8 @@ def plan_reorg(cards, dst, src="", placed=None):
             notes.append("%s：有 %d 個小檔在新位置會撞到同名的檔，沒有搬" % (c["key"], n_block))
         if n_guess:
             notes.append("%s：有 %d 個同名小檔可能是別天或別張卡的（長度和大檔不同、或屬於別張卡），沒有搬" % (c["key"], n_guess))
+        if n_nolen:
+            notes.append("%s：有 %d 個同名小檔沒有搬：大檔讀不到長度（例如 MXF），又只分析了部分日期，分不出是不是這一天的。要搬的話請「分析素材」時選全部日期" % (c["key"], n_nolen))
         if n_dup or n_amb or n_block:
             unsettled.add(c["key"])
         if files:
@@ -2563,7 +2573,24 @@ def _find(f, s, e, path):
                 yield from _find(f, a, b, path[1:])
 
 
+_FF_CACHE = {}
+
+
 def file_frames(path):
+    """1.32：同一個檔（路徑、大小、修改時間都沒變）只讀一次檔頭，NAS 上按鈕不會變慢。"""
+    try:
+        st = os.stat(path)
+        k = (path, st.st_size, st.st_mtime_ns)
+    except Exception:
+        return None, None
+    if k not in _FF_CACHE:
+        if len(_FF_CACHE) > 20000:
+            _FF_CACHE.clear()
+        _FF_CACHE[k] = _file_frames(path)
+    return _FF_CACHE[k]
+
+
+def _file_frames(path):
     """直接讀 .mov／.mp4 檔頭：回傳（影格數, 幀率）；讀不到回傳 (None, None)。不用 Resolve、不改檔案。
     有多條影像軌（例：封面縮圖軌）時取影格最多的那條；讀到 0 格（例：fragmented MP4）視為讀不到。"""
     best = (None, None)
@@ -3645,14 +3672,17 @@ def main_ui():
     def check_stale():
         """有沒有小檔還放在舊位置（和現在的改名／分層設定對不上）。回傳要搬的清單。"""
         state["stale"] = ""
+        state["guess_notes"] = []
         dst = norm_path(itm["Dst"].Text)
         if not state["cards"] or not dst or not os.path.isabs(dst) or not os.path.isdir(dst):
             return []
         try:
-            moves = plan_reorg(state["cards"], dst, state.get("src", ""), S.get("placed"))[0]
+            moves, notes, _u = plan_reorg(state["cards"], dst, state.get("src", ""), S.get("placed"))
         except Exception as e:
             log("（檢查舊位置時出錯：%s）" % e)
             return []
+        # 1.32：有同名小檔但不敢搬（可能是別天的）→ 按「開始做小檔」時先講清楚，不要安靜地重轉一份
+        state["guess_notes"] = [n for n in notes if "可能是別天" in n or "分不出是不是這一天" in n]
         if moves:
             state["stale"] = "有 %d 張卡的小檔放在舊位置（共 %d 個），按「開始做小檔」會先把它們搬好" % (
                 len(moves), sum(len(m["files"]) for m in moves))
@@ -4274,6 +4304,16 @@ def main_ui():
                 refresh_tree()
                 return
             log("✅ 小檔都搬到正確位置了，接著做小檔")
+        elif uses_dirs and state.get("guess_notes"):
+            gsig = repr((state["guess_notes"], _pkey(dst or "")))
+            if state.get("guess_ok") != gsig:   # 1.32：同名小檔不敢搬時，先說一次；確定要重新做再按一次
+                state["guess_ok"] = gsig
+                log("⚠️ 還沒執行：有同名小檔不確定是不是這幾張卡的，沒有搬。確定要重新做小檔請再按一次「開始做小檔」")
+                show_warn("請確認：有同名小檔沒有搬，再按一次會重新做這些小檔",
+                          state["guess_notes"][:40] + ["", "再按一次「開始做小檔」：照現在的設定重新做（舊的小檔留在原地，不會刪）。",
+                                                      "不想重做：先確認分析的日期、分層是不是原本的樣子。"])
+                refresh_tree()
+                return
         res_text = itm["Res"].CurrentText
         res = dict(RESOLUTIONS).get(res_text, 0)
         opts = {"make_dirs": itm["CkDirs"].Checked, "do_import": itm["CkImport"].Checked,
