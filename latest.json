@@ -1,16 +1,14 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.28",
-  "released": "2026-12-11",
+  "version": "1.29",
+  "released": "2026-12-13",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "93b3c4b2d167752abe8567804326e4ae2e5c80c2fd14236a7875d7e58a5fff19",
-  "size": 220101,
+  "sha256": "be3ef18146d8bc9b927e6c8110e9fc3ea4f31be0435368d12c38bbf55666ed4d",
+  "size": 220755,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
-    "修正：按「開始做小檔」被擋下（例如 Resolve 正在輸出）時，不會再顯示「已經排好，到 Deliver 按 Render All」",
-    "只匯入或只建 timeline 時（進階設定取消建資料夾和排輸出），不用選小檔位置也能按「開始做小檔」",
-    "還沒按「分析素材」也能直接按「開始做小檔」，會自動先分析",
-    "訊息裡的舊名稱改成現在畫面上的叫法"
+    "修正：分層選錯後改回來，按「改名／整理」找不到舊小檔（換過電腦、或這台電腦沒有當時的位置記錄時）。現在會照各種分層方式找回舊小檔，只搬檔名對得上的；不同機器有同名檔分不出是誰的就不搬",
+    "大檔一律不動，搬檔遇到同名不覆蓋（和以前一樣）"
   ]
 }

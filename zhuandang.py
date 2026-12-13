@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.28"
+VERSION = "1.29"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -1218,6 +1218,15 @@ def _rename_excl(a, b):
     os.rename(a, b)
 
 
+# 1.29：舊位置的記錄只存在當初那台電腦。換電腦、設定被清掉、或大檔資料夾選法不同時找不到記錄，
+# 就把「日期／機器／卡號」各層開或關的每一種分法都當成可能的舊位置（只搬檔名對得上這張卡大檔的小檔）。
+_ALL_LAYOUTS = tuple(
+    {"date": {"on": d, "pat": "{name}", "find": "", "rep": ""},
+     "cam": {"on": m, "pat": "{name}", "find": "", "rep": "", "merge": mg},
+     "card": {"on": k, "pat": "{name}", "find": "", "rep": ""}}
+    for d in (True, False) for m in (True, False) for mg in ((False, True) if m else (False,)) for k in (True, False))
+
+
 def plan_reorg(cards, dst, src="", placed=None):
     """已建好的小檔資料夾，照目前的改名／分層設定該搬到哪裡。只規劃，不動任何檔案。
     舊位置怎麼找：先看上次記下的位置，再看「不套改名規則」時的位置（1.19 以前建的都在那裡）。
@@ -1278,7 +1287,7 @@ def plan_reorg(cards, dst, src="", placed=None):
         rel = book.get(placed_key(src, c))
         if rel:
             cands.append((os.path.normpath(os.path.join(dst, rel)), True))
-        for lay in (LAYOUT, DEFAULT_LAYOUT):
+        for lay in (LAYOUT, DEFAULT_LAYOUT) + _ALL_LAYOUTS:
             r = proxy_rel(c["parts"], layout=lay, naming=None)
             cands.append((os.path.join(dst, *r) if r else dst, False))
         olds, seen = [], set()
