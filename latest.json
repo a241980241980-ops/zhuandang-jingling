@@ -1,16 +1,17 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.31",
+  "version": "1.32",
   "released": "2026-12-13",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "4a24fdcd38cfcf298d5755a06fd982fdf383b374adfca35e9af83f388a4fee39",
-  "size": 225937,
+  "sha256": "be1e4529ba7963a9a61688b295e09df4b89e54aa009a612c5049ce7418819f60",
+  "size": 230746,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
-    "提示更清楚：要按第二次確認時，「開始做小檔」按鈕會直接寫「再按一次：…」，最上面一行也說明為什麼、怎麼改回",
-    "④ 會寫出小檔會放在哪裡（例：ProRes422/20260402/Acam/A001），分層不是預設時標出來",
-    "（1.30）小檔放在舊位置時，按兩下「開始做小檔」就搬好並繼續；分層不是預設時先防呆確認",
+    "更安全：只分析某幾天時，不會把別天或別張卡的同名小檔搬過來（猜的舊位置要長度對得上才搬）",
+    "Resolve 正在輸出時，按「開始做小檔」不會搬或建任何東西，會說明要等輸出結束",
+    "分層不是預設時，不會自動把放好的小檔搬走；最上面一行會說怎麼恢復預設",
+    "搬不了的原因直接用提示視窗講清楚，不會一直要你再按一次",
     "沒有增加任何視窗或按鈕；大檔一律不動"
   ]
 }

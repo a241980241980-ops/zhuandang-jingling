@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.31"
+VERSION = "1.32"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -520,6 +520,7 @@ def scan(src, dst, dates=None):
     report = {"problems": [], "seen": 0, "used": 0, "skipped_proxy_dirs": 0, "skipped_proxy_files": 0}
     LAST_SCAN.clear()
     LAST_SCAN.update(report)
+    LAST_SCAN["dates_filtered"] = bool(dates)   # 1.32：只分析部分日期時，整理不猜「沒有日期層」的舊位置（可能是別天的）
     report = LAST_SCAN
     cards, has_inner, maybe = {}, set(), Counter()
     vol_cache = {}
@@ -1227,6 +1228,9 @@ _ALL_LAYOUTS = tuple(
     for d in (True, False) for m in (True, False) for mg in ((False, True) if m else (False,)) for k in (True, False))
 
 
+GUESS = "guess"   # 1.32：plan_reorg 用「各種分法」猜出來的舊位置（不是記錄、也不是現在／預設分層）
+
+
 def layout_not_default(lay):
     """1.30 防呆：小檔分層和預設（日期 › 機器 › 卡號，各自一層）不同的地方，回傳說明文字。"""
     out = []
@@ -1284,6 +1288,12 @@ def plan_reorg(cards, dst, src="", placed=None):
             index[k] = proxy_index(d)
         return index[k]
 
+    current = {}   # 1.32：每張卡「現在該放的位置」裡的檔名屬於那張卡，猜的舊位置不能拿走
+    for c in cards:
+        if c.get("proxy_dir"):
+            d = _pkey(os.path.normpath(c["proxy_dir"]))
+            for p in c["clips"]:
+                current.setdefault((d, _stem_key(p)), set()).add(c["key"])
     claims = {}   # 記錄在案的位置：這個資料夾裡的這個檔名屬於哪張卡（用猜的舊位置不能拿到別張卡的小檔）
     for c in cards:
         rel = book.get(placed_key(src, c))
@@ -1301,9 +1311,14 @@ def plan_reorg(cards, dst, src="", placed=None):
         rel = book.get(placed_key(src, c))
         if rel:
             cands.append((os.path.normpath(os.path.join(dst, rel)), True))
-        for lay in (LAYOUT, DEFAULT_LAYOUT) + _ALL_LAYOUTS:
+        for lay in (LAYOUT, DEFAULT_LAYOUT):
             r = proxy_rel(c["parts"], layout=lay, naming=None)
             cands.append((os.path.join(dst, *r) if r else dst, False))
+        for lay in _ALL_LAYOUTS:   # 1.32：其他分法只是猜的，下面要長度相符才搬
+            if LAST_SCAN.get("dates_filtered") and not lay["date"]["on"] and split_roles(c["parts"])[0]:
+                continue           # 只分析了部分日期：沒有日期層的小檔可能是沒分析到的那幾天的，不猜
+            r = proxy_rel(c["parts"], layout=lay, naming=None)
+            cands.append((os.path.join(dst, *r) if r else dst, GUESS))
         olds, seen = [], set()
         for d, recorded in cands:
             k = _pkey(d)
@@ -1334,7 +1349,7 @@ def plan_reorg(cards, dst, src="", placed=None):
             continue
         keys = {_stem_key(p) for p in c["clips"]}
         have_new = idx(new) if os.path.isdir(new) else {}
-        files, froms, n_dup, n_amb, n_block = [], [], 0, 0, 0
+        files, froms, n_dup, n_amb, n_block, n_guess = [], [], 0, 0, 0, 0
         amb_with, amb_names = set(), []
         for p in c["clips"]:
             key = _stem_key(p)
@@ -1352,9 +1367,18 @@ def plan_reorg(cards, dst, src="", placed=None):
                     n_amb += 1
                     continue
                 owner = claims.get((_pkey(d), key))
-                if not recorded and owner and owner != c["key"]:
+                if recorded is not True and owner and owner != c["key"]:
                     n_amb += 1
                     continue
+                if recorded == GUESS:
+                    # 1.32：猜的位置只憑檔名不夠（Sony 每張卡都有 C0001）：別張卡現在的位置不能拿，長度也要和大檔一樣
+                    if current.get((_pkey(os.path.normpath(d)), key), set()) - {c["key"]}:
+                        n_guess += 1
+                        continue
+                    sf, pf = file_frames(p)[0], file_frames(fp)[0]
+                    if sf is None or pf is None or sf != pf:
+                        n_guess += 1
+                        continue
                 if in_new:
                     n_dup += 1
                     break
@@ -1377,6 +1401,8 @@ def plan_reorg(cards, dst, src="", placed=None):
             notes.append("%s：舊位置有 %d 個同名小檔，記錄上屬於別張卡，沒有搬" % (c["key"], n_amb - len(amb_names)))
         if n_block:
             notes.append("%s：有 %d 個小檔在新位置會撞到同名的檔，沒有搬" % (c["key"], n_block))
+        if n_guess:
+            notes.append("%s：有 %d 個同名小檔可能是別天或別張卡的（長度和大檔不同、或屬於別張卡），沒有搬" % (c["key"], n_guess))
         if n_dup or n_amb or n_block:
             unsettled.add(c["key"])
         if files:
@@ -3525,6 +3551,9 @@ def main_ui():
             elif state.get("layout_pending") and layout_not_default(LAYOUT):
                 step, hint = 3, ("③ 小檔分層不是預設（%s）。確定要這樣放就再按一次「開始做小檔」；"
                                  "要改回：按「看預覽／變更分層…」→ 右邊「恢復預設」→「完成」" % "、".join(layout_not_default(LAYOUT)))
+            elif state.get("stale") and layout_not_default(LAYOUT):
+                step, hint = 3, ("③ 已做好的小檔放的位置和現在的分層不同，而且分層不是預設：多半是分層被改到了。"
+                                 "按「看預覽／變更分層…」→ 右邊「恢復預設」→「完成」")
             elif state.get("stale"):
                 step, hint = 3, "③ 有小檔放在舊的位置（分層和當時不同）：按「開始做小檔」，會先列出要搬的小檔，再按一次就搬好並繼續"
             elif queued:
@@ -3816,7 +3845,20 @@ def main_ui():
         for gid, name in used.items():
             book[pre + gid] = name
 
+    def render_busy():
+        try:
+            proj = cur_project()
+            return bool(proj and proj.IsRenderingInProgress())
+        except Exception:
+            return False
+
     def on_nm_move(ev):
+        if render_busy():   # 1.32：輸出中不搬
+            msg = "Resolve 正在輸出，這次先不搬：請等輸出結束再整理"
+            log("❌ " + msg)
+            nitm["NmPlan"].PlainText = msg
+            show_warn("還沒整理：Resolve 正在輸出", [msg])
+            return
         got = nm_prepare()
         if not got:
             return
@@ -4169,30 +4211,12 @@ def main_ui():
                 "請另外選一個小檔資料夾（例如大檔資料夾旁邊的 5_Daily_Proxy），或調整改名規則。", ""]
                 + ["　" + k for k in inside[:40]])
             return
-        stale = check_stale() if uses_dirs else []
-        if stale:   # 小檔還在舊位置就執行，會在新位置重轉一份。1.30：同一個按鈕先列清單、再按一次就搬好並繼續
-            sig = plan_sig(stale)
-            if state.get("quick_sig") != sig:
-                state["quick_sig"] = sig
-                n = sum(len(m["files"]) for m in stale)
-                log("⚠️ 還沒執行：" + state["stale"] + "。確認清單後再按一次「開始做小檔」")
-                show_warn("有 %d 個小檔放在舊位置：再按一次「開始做小檔」會先搬好再繼續" % n,
-                          reorg_report(stale, [], dst) + ["", "只搬小檔、遇到同名不覆蓋，大檔完全不動。",
-                                                         "不想搬的話：把分層改回原本的樣子。"])
-                refresh_tree()
-                return
-            state["quick_sig"] = None
-            state["plan_sig"] = sig          # 清單已確認：交給整理流程直接搬
-            try:
-                warn_win.Hide()
-            except Exception:
-                pass
-            on_nm_move(ev)
-            if check_stale():
-                log("❌ 還有小檔沒搬好（見跳出的視窗），這次先不做小檔")
-                refresh_tree()
-                return
-            log("✅ 小檔都搬到正確位置了，接著做小檔")
+        # 1.32：Resolve 正在輸出時，什麼都不搬、不做（以前會先搬小檔才發現在輸出）
+        if uses_dirs and render_busy():
+            msg = "Resolve 正在輸出，這次先不動：請等輸出結束（或在 Deliver 停止輸出）再按「開始做小檔」"
+            log("❌ 沒有做完：" + msg)
+            show_warn("還沒執行：Resolve 正在輸出", [msg, "", "輸出中搬動或建立小檔，正在寫的那支可能會壞掉。"])
+            return
         # 1.30 防呆：小檔分層不是預設（日期 › 機器 › 卡號）時先擋一次，講清楚會怎麼放，確定了再按一次
         odd = layout_not_default(LAYOUT) if (uses_dirs and dst) else []
         sig = repr((odd, _pkey(dst or "")))
@@ -4210,6 +4234,46 @@ def main_ui():
             update_guide()
             return
         state["layout_pending"] = False
+        stale = check_stale() if uses_dirs else []
+        if stale:   # 小檔還在舊位置就執行，會在新位置重轉一份。1.30：同一個按鈕先列清單、再按一次就搬好並繼續
+            sig = plan_sig(stale)
+            if layout_not_default(LAYOUT):   # 1.32：分層不是預設時不自動搬（這次事故就是被搬成平鋪），要用的話走「改名／整理…」
+                state["quick_sig"] = None
+                msg = "有 %d 張卡已經有小檔，放在和現在分層不同的位置。分層不是預設時，不會自動搬小檔。" % len(stale)
+                log("❌ 還沒執行：" + msg)
+                show_warn("還沒執行：分層不是預設，不自動搬已做好的小檔",
+                          [msg, "", "多半是分層被改到了：按「看預覽／變更分層…」→ 右邊「恢復預設」→「完成」，再按「開始做小檔」。",
+                           "確定要把已做好的小檔改成現在的分層：請用「改名／整理…」→「預覽會怎麼搬」→「開始整理」。"])
+                refresh_tree()
+                return
+            if not nm_prepare():   # 1.32：有同名衝突等不能搬的原因時，直接跳出來說明（以前原因只寫在沒打開的改名視窗，按鈕會一直循環）
+                why = [x for x in str(nitm["NmPlan"].PlainText or "").splitlines() if x.strip()]
+                state["quick_sig"] = None
+                log("❌ 還沒執行：有小檔放在舊位置，但現在不能自動搬（原因見跳出的視窗）")
+                show_warn("還沒執行：舊位置的小檔現在不能自動搬", why + ["", "改法：把分層改回原本的樣子，或照上面的說明調整後再按「開始做小檔」。"])
+                refresh_tree()
+                return
+            if state.get("quick_sig") != sig:
+                state["quick_sig"] = sig
+                n = sum(len(m["files"]) for m in stale)
+                log("⚠️ 還沒執行：" + state["stale"] + "。確認清單後再按一次「開始做小檔」")
+                show_warn("有 %d 個小檔放在舊位置：再按一次「開始做小檔」會先搬到現在設定的位置再繼續" % n,
+                          reorg_report(stale, [], dst) + ["", "只搬小檔、遇到同名不覆蓋，大檔完全不動。",
+                                                         "不想搬的話：把分層改回原本的樣子。"])
+                refresh_tree()
+                return
+            state["quick_sig"] = None
+            state["plan_sig"] = sig          # 清單已確認：交給整理流程直接搬
+            try:
+                warn_win.Hide()
+            except Exception:
+                pass
+            on_nm_move(ev)
+            if check_stale():
+                log("❌ 還有小檔沒搬好（見跳出的視窗），這次先不做小檔")
+                refresh_tree()
+                return
+            log("✅ 小檔都搬到正確位置了，接著做小檔")
         res_text = itm["Res"].CurrentText
         res = dict(RESOLUTIONS).get(res_text, 0)
         opts = {"make_dirs": itm["CkDirs"].Checked, "do_import": itm["CkImport"].Checked,
