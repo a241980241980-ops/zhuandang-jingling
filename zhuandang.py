@@ -30,7 +30,7 @@ import unicodedata
 import uuid
 from collections import Counter
 
-VERSION = "1.30"
+VERSION = "1.31"
 
 VIDEO_EXT = {".mp4", ".mov", ".mxf", ".mts", ".m2ts", ".avi", ".mkv",
              ".braw", ".r3d", ".crm", ".ari", ".arx", ".insv"}
@@ -3519,6 +3519,12 @@ def main_ui():
                 step, hint = 2, "② 按「分析素材」，看有哪些卡、幾支影片"
             elif state.get("scan_sig") != scan_sig():
                 step, hint = 2, "② 大檔資料夾或日期改過了，按「分析素材」重新分析（直接按「開始做小檔」也會先重新分析）"
+            elif state.get("quick_sig") and state.get("stale"):
+                step, hint = 3, ("③ 已列出要搬的小檔（見跳出的視窗）。沒問題就再按一次「開始做小檔」：先把小檔搬到正確位置，再接著做小檔。"
+                                 "大檔不會動，同名不覆蓋")
+            elif state.get("layout_pending") and layout_not_default(LAYOUT):
+                step, hint = 3, ("③ 小檔分層不是預設（%s）。確定要這樣放就再按一次「開始做小檔」；"
+                                 "要改回：按「看預覽／變更分層…」→ 右邊「恢復預設」→「完成」" % "、".join(layout_not_default(LAYOUT)))
             elif state.get("stale"):
                 step, hint = 3, "③ 有小檔放在舊的位置（分層和當時不同）：按「開始做小檔」，會先列出要搬的小檔，再按一次就搬好並繼續"
             elif queued:
@@ -3532,6 +3538,13 @@ def main_ui():
             itm["Steps"].Text = "　›　".join(("✓ " + t) if i + 1 < step else ("【%s】" % t if i + 1 == step else t)
                                             for i, t in enumerate(STEPS))
             itm["BtnScan"].Enabled = bool(src)
+            # 1.30：要按第二次確認時，按鈕本身就寫清楚（不另外加按鈕）
+            if fresh and state.get("quick_sig") and state.get("stale"):
+                itm["BtnRun"].Text = "再按一次：先搬好小檔，再開始做小檔"
+            elif fresh and state.get("layout_pending") and layout_not_default(LAYOUT):
+                itm["BtnRun"].Text = "再按一次：照目前的分層開始做小檔"
+            else:
+                itm["BtnRun"].Text = "開始做小檔"
             itm["BtnRun"].Enabled = bool(src and (dst or not need_dst))
             if step < 3:
                 itm["RunSum"].Text = "按「分析素材」之後，這裡會寫出這次要做什麼。"
@@ -3564,6 +3577,13 @@ def main_ui():
                 if itm["CkJobs"].Checked:
                     text += "，排好後直接開始輸出" if itm["CkStart"].Checked else "，排好後由你到 Deliver 按輸出"
                 text += "。"
+            if dst and itm["CkDirs"].Checked:
+                ex = [c for c in cards if c.get("proxy_dir")][:1]
+                if ex:
+                    odd = layout_not_default(LAYOUT)
+                    text += "\n小檔會放在（例）：%s%s" % (
+                        os.path.join(os.path.basename(dst.rstrip("/")) or dst, os.path.relpath(ex[0]["proxy_dir"], dst)),
+                        "　⚠️ 分層不是預設：" + "、".join(odd) if odd else "　（每台機器、每張卡各一個資料夾）")
             itm["RunSum"].Text = text
         except Exception as e:
             print("（更新提示時出錯：%s）" % e)
@@ -3626,6 +3646,7 @@ def main_ui():
         layout_summary()
         state["plan_sig"] = None
         state["layout_ok"] = None
+        state["layout_pending"] = False
         state["quick_sig"] = None
         if state["cards"]:
             set_proxy_root(state["cards"], norm_path(itm["Dst"].Text))
@@ -4185,7 +4206,10 @@ def main_ui():
                      "", "如果確定要這樣放，再按一次「開始做小檔」就會照這個分層做。"]
             log("⚠️ 還沒執行：小檔分層不是預設（%s），確定要這樣做請再按一次「開始做小檔」" % "、".join(odd))
             show_warn("請確認：小檔分層不是預設", lines)
+            state["layout_pending"] = True
+            update_guide()
             return
+        state["layout_pending"] = False
         res_text = itm["Res"].CurrentText
         res = dict(RESOLUTIONS).get(res_text, 0)
         opts = {"make_dirs": itm["CkDirs"].Checked, "do_import": itm["CkImport"].Checked,

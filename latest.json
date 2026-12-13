@@ -1,16 +1,16 @@
 {
   "name": "轉檔小精靈",
-  "version": "1.30",
+  "version": "1.31",
   "released": "2026-12-13",
   "script_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/zhuandang.py",
-  "sha256": "1471378ba8b8cfb90dd9627b4ca9cd239607d0abfa3d47441e3c9e3dda92e8d5",
-  "size": 224053,
+  "sha256": "4a24fdcd38cfcf298d5755a06fd982fdf383b374adfca35e9af83f388a4fee39",
+  "size": 225937,
   "manual_url": "https://raw.githubusercontent.com/a241980241980-ops/zhuandang-jingling/main/manual.html",
   "manual_sha256": "78e5e4e9328999970f1787fd310ac555207cfe983f25fe594ecabdefbadebf6b",
   "notes": [
-    "更簡單：小檔放在舊位置（例如分層選錯後改回預設）時，直接按「開始做小檔」，會先列出要搬的小檔，再按一次就搬好並接著做，不用另外開「改名／整理」",
-    "防呆：小檔分層不是預設（日期 › 機器 › 卡號）時，按「開始做小檔」會先擋一次並說明小檔會放哪裡，確定了再按一次才做",
-    "修正：平鋪的小檔搬回分層後，不再誤報「舊資料夾還有其他檔案」",
-    "大檔一律不動，搬檔遇到同名不覆蓋"
+    "提示更清楚：要按第二次確認時，「開始做小檔」按鈕會直接寫「再按一次：…」，最上面一行也說明為什麼、怎麼改回",
+    "④ 會寫出小檔會放在哪裡（例：ProRes422/20260402/Acam/A001），分層不是預設時標出來",
+    "（1.30）小檔放在舊位置時，按兩下「開始做小檔」就搬好並繼續；分層不是預設時先防呆確認",
+    "沒有增加任何視窗或按鈕；大檔一律不動"
   ]
 }
